@@ -201,13 +201,14 @@
         if (!window.jSuites) await carregarScript(LIBS.jsuitesJs);
         if (!window.jspreadsheet) await carregarScript(LIBS.planilhaJs);
         if (!window.jspreadsheet) throw new Error("A biblioteca Jspreadsheet não inicializou.");
+        const celular = window.matchMedia && window.matchMedia("(max-width: 580px)").matches;   // colunas mais estreitas; o resto rola de lado
         planilha = window.jspreadsheet(document.getElementById("agenda-grid"), {
           data: linhasVazias(LINHAS_MINIMAS),
           columns: [
-            { type: "text", title: "Data (dd/mm/aaaa)", width: 130 },
-            { type: "text", title: "Atividade (evento)", width: 250 },
-            { type: "text", title: "Responsável", width: 160 },
-            { type: "dropdown", title: "Regra aplicada", width: 220, source: nomesDasRegras(), autocomplete: true }
+            { type: "text", title: "Data (dd/mm/aaaa)", width: celular ? 105 : 130 },
+            { type: "text", title: "Atividade (evento)", width: celular ? 170 : 250 },
+            { type: "text", title: "Responsável", width: celular ? 120 : 160 },
+            { type: "dropdown", title: "Regra aplicada", width: celular ? 170 : 220, source: nomesDasRegras(), autocomplete: true }
           ],
           minDimensions: [COLUNAS, LINHAS_MINIMAS],
           allowInsertColumn: false, allowDeleteColumn: false, allowRenameColumn: false, allowManualInsertColumn: false,

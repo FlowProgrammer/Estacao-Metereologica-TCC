@@ -2027,3 +2027,17 @@ dialog.auth-dialog[open] { animation: fadeIn 0.2s; }
 @media (max-width: 580px) {
   .metric-card:has(.metric-delta:not(:empty)) .metric-meta { padding-right: 0; }   /* o selo fica oculto no celular */
 }
+/* Agenda no celular: a tabela rola de lado dentro do cartão e não alarga a página.
+   O container do Jspreadsheet nasce inline-block e, com tableWidth 100%, se ajustava ao conteúdo (760 px). */
+.agenda-painel { min-width: 0; }
+.agenda-grid { max-width: 100%; }
+.agenda-grid .jexcel_container { display: block; width: 100% !important; max-width: 100%; }
+.agenda-grid .jexcel_content { width: 100% !important; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+@media (max-width: 580px) {
+  .agenda-painel { padding: 18px 14px; }
+  .agenda-topo { flex-direction: column; }
+  .agenda-botoes { width: 100%; }
+  .agenda-botoes .outline-btn, .agenda-botoes .primary-btn { flex: 1 1 auto; }
+  .agenda-grid .jexcel > tbody > tr > td { font-size: 13px; height: 34px; }
+  .agenda-grid .jexcel > thead > tr > td { font-size: 12px; }
+}
