@@ -2041,3 +2041,6 @@ dialog.auth-dialog[open] { animation: fadeIn 0.2s; }
   .agenda-grid .jexcel > tbody > tr > td { font-size: 13px; height: 34px; }
   .agenda-grid .jexcel > thead > tr > td { font-size: 12px; }
 }
+
+/* aviso global: estação offline, leituras antigas */
+.aviso-antigo { padding: 10px clamp(16px, 3vw, 32px); background: #fff7e8; color: #7a5518; border-bottom: 1px solid #f4dfb8; font-size: 13px; font-weight: 600; line-height: 1.45; }

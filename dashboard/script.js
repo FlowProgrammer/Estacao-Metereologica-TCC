@@ -186,8 +186,10 @@ function tendencia(leituras) {
     for (let i = 0; i < x.length; i++) { num += (x[i] - mx) * (y[i] - my); den += (x[i] - mx) ** 2; }
     return den ? num / den : 0;
   };
-  return { p3: inclinacao("p") * 3, u3: inclinacao("u") * 3, delta: j[j.length - 1].p - j[0].p, deltaU: j[j.length - 1].u - j[0].u,
-           horas: (j[j.length - 1].ts - j[0].ts) / 3600 };
+  const horas = (j[j.length - 1].ts - j[0].ts) / 3600;
+  // delta e deltaU saem da mesma reta de p3 e u3. Assim a variação da janela e o "ritmo equivalente a 3 h"
+  // nunca têm sinais contrários (antes, delta usava só o primeiro e o último ponto e podia discordar da reta).
+  return { p3: inclinacao("p") * 3, u3: inclinacao("u") * 3, delta: inclinacao("p") * horas, deltaU: inclinacao("u") * horas, horas };
 }
 
 /* Com menos de 3 h de dados, mostra a variação real da janela (ex.: "9,9 hPa em 17 min")
@@ -373,13 +375,16 @@ function derivados() {
   const hora = new Date(ult.ts * 1000).getHours() + new Date(ult.ts * 1000).getMinutes() / 60;
   const est = estimarChuva({ p3: trend ? trend.p3 : null, horas: trend ? trend.horas : null, delta: trend ? trend.delta : null, anom, u: ult.u, spread: ult.t - orv, hora });
   const api = estado.api;
+  // estação offline: a leitura é velha e não vale como "agora", nem para as regras das atividades
+  const sit = situacaoEstacao(), antiga = !sit.ao_vivo;
+  const calor = ult.t < 27 ? ult.t : indiceCalor(ult.t, ult.u);
   const vars = {
-    temperatura: ult.t, umidade: ult.u, indice_calor: ult.t < 27 ? ult.t : indiceCalor(ult.t, ult.u),
-    chuva_estacao: est.total, queda_pressao_3h: trend ? -trend.p3 : null,
+    temperatura: antiga ? null : ult.t, umidade: antiga ? null : ult.u, indice_calor: antiga ? null : calor,
+    chuva_estacao: antiga ? null : est.total, queda_pressao_3h: (antiga || !trend) ? null : -trend.p3,
     chuva_api_3h: api ? api.chuva3h : null, chuva_api_6h: api ? api.chuva6h : null,
     vento_api: api ? api.ventoAgora : null
   };
-  return { ult, orv, trend, anom, est, vars, calor: vars.indice_calor };
+  return { ult, orv, trend, anom, est, vars, calor, antiga, idade: sit.idade };
 }
 
 /* ------------------------------ gráficos ------------------------------ */
@@ -489,8 +494,15 @@ function desenharLinha(id, datasets, xmin, xmax, spanMin = 0, eixo = null) {
                if (!ex) return;
                const vs = ex.segs.map(s => s.off).filter(v => v >= sc.min && v <= sc.max);
                if (!vs.length) return;
-               const passo = Math.ceil(vs.length / 7);
-               sc.ticks = vs.filter((_, i) => i % passo === 0).map(value => ({ value }));
+               // sessões curtas e vizinhas ficam coladas no eixo comprimido: só mantém um rótulo se houver
+               // espaço de verdade (~100 px, o tamanho de "23/11, 20:53") desde o último que ficou
+               const larg = sc.width || 600, faixa = (sc.max - sc.min) || 1;
+               let ultimoPx = -Infinity;
+               sc.ticks = vs.filter(v => {
+                 const px = (v - sc.min) / faixa * larg;
+                 if (px - ultimoPx < 100) return false;
+                 ultimoPx = px; return true;
+               }).map(value => ({ value }));
              },
              ticks: { maxTicksLimit: 8, callback: function (v) { return eixos[id] ? rotuloX(eixos[id].real(v), Infinity) : rotuloX(v, this.max - this.min); } } },
         y: { min: ly.min, max: ly.max, grid: { color: COR.grade },
@@ -635,7 +647,32 @@ const marcasLacuna = {
 const $ = id => document.getElementById(id);
 function texto(id, t) { const e = $(id); if (e) e.textContent = t; }
 
-const haTempo = s => s < 90 ? "agora há pouco" : s < 3600 ? `há ${Math.round(s / 60)} min` : s < 86400 ? `há ${Math.round(s / 3600)} h` : `há ${Math.round(s / 86400)} d`;
+const haTempo = s => s < 90 ? "agora há pouco" : s < 3600 ? `há ${Math.round(s / 60)} min` : s < 86400 ? `há ${Math.round(s / 3600)} h`
+  : (n => `há ${n} ${n === 1 ? "dia" : "dias"}`)(Math.round(s / 86400));
+const dataHoraLeitura = ts => `${new Date(ts * 1000).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${hhmm(ts * 1000)}`;
+const quandoLeitura = ts => `${dataHoraLeitura(ts)}, ${haTempo(agoraS() - ts)}`;
+
+/* A estação conta como "ao vivo" enquanto a última leitura for mais nova que 3 intervalos de envio
+   (mínimo de 30 s). Fora disso os valores são antigos: aparecem como "última leitura" e não entram
+   nas regras, na estimativa de chuva nem na comparação com a Open-Meteo. */
+function situacaoEstacao() {
+  const L = estado.leituras;
+  if (emDemo() || !L.length) return { ao_vivo: true, idade: 0, limite: 0 };
+  const ult = L[L.length - 1];
+  const recentes = L.slice(-6);
+  const deltas = recentes.slice(1).map((l, i) => l.ts - recentes[i].ts).sort((a, b) => a - b);
+  const intervalo = deltas.length ? deltas[Math.floor(deltas.length / 2)] : 60;
+  const limite = Math.max(30, intervalo * 3);
+  const idade = agoraS() - ult.ts;
+  return { ao_vivo: idade <= limite, idade, limite };
+}
+function renderAvisoAntigo(d) {
+  const e = $("aviso-antigo");
+  if (!e) return;
+  const mostrar = !!d && d.antiga;
+  e.classList.toggle("oculto", !mostrar);
+  if (mostrar) e.textContent = `A estação está offline. Os valores dela são da última leitura (${quandoLeitura(d.ult.ts)}) e não entram na estimativa de chuva nem nas regras das atividades; vale só a previsão da API.`;
+}
 const maiuscula = t => t.charAt(0).toUpperCase() + t.slice(1);
 
 function renderStatus() {
@@ -646,10 +683,7 @@ function renderStatus() {
   else if (!L.length) { dot = "wait"; msg = "Aguardando as primeiras leituras do ESP32"; titulo = "Aguardando leituras"; sub = "Do ESP32"; }
   else {
     const ult = L[L.length - 1];
-    const deltas = L.slice(-6).slice(1).map((l, i) => l.ts - L.slice(-6)[i].ts).sort((a, b) => a - b);
-    const intervalo = deltas.length ? deltas[Math.floor(deltas.length / 2)] : 60;
-    const limite = Math.max(30, intervalo * 3);
-    const idade = agoraS() - ult.ts;
+    const { idade, limite } = situacaoEstacao();
     if (idade <= limite) { cls = "on"; dot = ""; msg = `Online, atualizada às ${hhmm(ult.ts * 1000)}`; titulo = "Estação online"; sub = `Atualizada ${haTempo(idade)}`; }
     else if (estado.ignoradaRecente && agoraS() - estado.ignoradaRecente.ts <= limite) {
       // a estação está enviando, mas as leituras novas têm valor impossível e são descartadas
@@ -728,19 +762,21 @@ function saudacao() {
 
 function renderHero(d) {
   saudacao();
-  texto("h-local", `Agora em ${localAtivo().nome} · estação ${nomeEstacao().toLowerCase()}`);
+  texto("h-local", d && d.antiga ? `Última leitura · ${localAtivo().nome} · estação ${nomeEstacao().toLowerCase()}`
+                                  : `Agora em ${localAtivo().nome} · estação ${nomeEstacao().toLowerCase()}`);
   const cond = condicao();
   const ic = $("h-icone");
   const tipo = cond ? cond.tipo : "sun";
   ic.className = "weather-icon " + tipo;
   ic.innerHTML = iconeClima(tipo, 47);
   if (!d) { texto("h-cond", "Aguardando leituras"); return; }
-  texto("h-cond", cond ? cond.texto : (d.est.cat === "Baixa" ? "Sem sinais de chuva" : `Chance de chuva ${d.est.cat.toLowerCase()}`));
-  texto("h-sens", `${fmt(d.calor, 0)} °C`);
+  texto("h-cond", cond ? cond.texto : (d.antiga ? "Estação offline" : d.est.cat === "Baixa" ? "Sem sinais de chuva" : `Chance de chuva ${d.est.cat.toLowerCase()}`));
+  texto("h-sens", d.antiga ? "—" : `${fmt(d.calor, 0)} °C`);
   const a = estado.api;
   texto("h-chuva", a && a.chuva3h != null ? `${fmt(a.chuva3h, 0)}%` : "—");
   texto("h-vento", a && a.ventoAgora != null ? `${fmt(a.ventoAgora, 0)} km/h` : "—");
-  texto("h-hora", `Atualizado às ${hhmm(d.ult.ts * 1000)}`);
+  texto("h-hora-rot", d.antiga ? "Estação offline" : "Dados em tempo real");
+  texto("h-hora", d.antiga ? `Última leitura: ${dataHoraLeitura(d.ult.ts)}` : `Atualizado às ${hhmm(d.ult.ts * 1000)}`);
 }
 
 function caminhoSuave(pontos) {      // curva suave por pontos (x, y)
@@ -801,8 +837,13 @@ function renderJanela() {
     texto("janela-texto", "A previsão indica chuva em todas as próximas 12 horas.");
     return;
   }
-  const fimH = new Date((a.horas[j.fim] + 3600) * 1000).getHours().toString().padStart(2, "0") + "h";
-  texto("janela-titulo", j.ini === 0 ? `Agora até as ${fimH}` : `Das ${h(j.ini)} às ${fimH}`);
+  const dtIni = new Date(a.horas[j.ini] * 1000), dtFim = new Date((a.horas[j.fim] + 3600) * 1000);
+  const fimH = dtFim.getHours().toString().padStart(2, "0") + "h";
+  const hojeTxt = new Date().toDateString();
+  const iniAmanha = dtIni.toDateString() !== hojeTxt, fimAmanha = dtFim.toDateString() !== hojeTxt;
+  texto("janela-titulo", j.ini === 0 ? (fimAmanha ? `Agora até amanhã às ${fimH}` : `Agora até as ${fimH}`)
+    : iniAmanha ? `Amanhã, das ${h(j.ini)} às ${fimH}`
+    : fimAmanha ? `Das ${h(j.ini)} às ${fimH} de amanhã` : `Das ${h(j.ini)} às ${fimH}`);
   texto("janela-texto", "Baixa chance de chuva nesse período, segundo a previsão da API.");
   const fat = arr => arr.slice(j.ini, j.fim + 1).filter(v => v != null);
   const faixa = (arr, un, d = 0) => { const v = fat(arr); return v.length ? (Math.min(...v) === Math.max(...v) ? `${fmt(v[0], d)} ${un}` : `${fmt(Math.min(...v), d)}–${fmt(Math.max(...v), d)} ${un}`) : null; };
@@ -894,12 +935,14 @@ function renderPressao(d) {
 
 function renderChuva(d) {
   if (!d) return;
-  texto("est-cat", d.est.cat);
+  texto("est-cat", d.antiga ? "Indisponível" : d.est.cat);
   ["baixa", "media", "alta"].forEach(k => $("esc-" + k).classList.remove("ativa"));
-  $("esc-" + { Baixa: "baixa", "Média": "media", Alta: "alta" }[d.est.cat]).classList.add("ativa");
+  if (!d.antiga) $("esc-" + { Baixa: "baixa", "Média": "media", Alta: "alta" }[d.est.cat]).classList.add("ativa");
   const top = d.est.fatores.filter(f => f.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 3).map(f => f.nome.toLowerCase());
-  texto("est-motivo", (top.length ? "Pesaram: " + top.join(", ") + "." : "Nenhum fator indica chuva agora.")
-    + (d.est.parcial ? " Estimativa parcial: ainda sem tendência da pressão." : ""));
+  texto("est-motivo", d.antiga
+    ? `Sem leitura recente da estação (a última foi em ${quandoLeitura(d.ult.ts)}): a estimativa local não vale para agora.`
+    : (top.length ? "Pesaram: " + top.join(", ") + "." : "Nenhum fator indica chuva agora.")
+      + (d.est.parcial ? " Estimativa parcial: ainda sem tendência da pressão." : ""));
   const a = estado.api;
   if (a) {
     texto("api-pct", `${fmt(a.chuva3h, 0)} %`);
@@ -963,16 +1006,17 @@ function renderAlertas(d) {
   if (estado.descartadas) add("atencao", "Leituras ignoradas",
     `${estado.descartadas} leitura(s) com valor impossível (pressão ao nível do mar fora de 870 a 1090 hPa, temperatura fora de −20 a 60 °C ou umidade fora de 0 a 100 %) não entram nos gráficos nem nos cálculos.`);
   if (!d) { add("neutro", "Sem leituras", "O dashboard mostra os alertas quando houver dados."); fim(); return; }
-  if (d.trend && d.trend.p3 <= -2) {
+  if (d.antiga) add("atencao", "Estação offline", `A última leitura foi em ${quandoLeitura(d.ult.ts)}. As regras usam só a previsão da API até a estação voltar.`);
+  if (!d.antiga && d.trend && d.trend.p3 <= -2) {
     const v = variacaoPressao(d.trend);
     add("perigo", "Queda de pressão", v.parcial
       ? `${fmt(v.valor)} hPa em ${v.janela} (ritmo equivalente a ${Math.abs(d.trend.p3) > 20 ? "mais de 20" : fmt(Math.abs(d.trend.p3))} hPa em 3 h; limite: 2,0 hPa em 3 h)`
       : `${fmt(v.valor)} hPa em 3 h (limite: 2,0 hPa)`);
   }
-  if (estado.api && d.est.cat !== "Baixa" && estado.api.chuva3h >= 50) add("ok", "Estação e API concordam", "As duas apontam chuva nas próximas horas.");
-  if (estado.api && d.est.cat !== "Baixa" && estado.api.chuva3h < 20)
+  if (!d.antiga && estado.api && d.est.cat !== "Baixa" && estado.api.chuva3h >= 50) add("ok", "Estação e API concordam", "As duas apontam chuva nas próximas horas.");
+  if (!d.antiga && estado.api && d.est.cat !== "Baixa" && estado.api.chuva3h < 20)
     add("atencao", "Estação e API divergem", `A estação indica chuva ${d.est.cat.toLowerCase()}, mas a API prevê ${fmt(estado.api.chuva3h, 0)} %. Pode ser mudança local ou leitura atípica do sensor.`);
-  if (estado.api && d.est.cat === "Baixa" && estado.api.chuva3h >= 60)
+  if (!d.antiga && estado.api && d.est.cat === "Baixa" && estado.api.chuva3h >= 60)
     add("atencao", "Estação e API divergem", `A API prevê ${fmt(estado.api.chuva3h, 0)} % de chuva, mas a estação indica chance baixa.`);
   const ativ = atividadesAtivas();
   for (const [id, a] of Object.entries(ativ)) {
@@ -1048,6 +1092,9 @@ function renderValidacao() {
     resumo.innerHTML = "";
   };
   if (!ult) return vazio("Sem leituras da estação para comparar.", "Aguardando as leituras da estação.");
+  if (!situacaoEstacao().ao_vivo)
+    return vazio(`Comparação indisponível: a última leitura da estação foi em ${quandoLeitura(ult.ts)}, e a Open-Meteo mostra o tempo de agora.`,
+                 "A comparação volta quando a estação enviar leituras novas.");
   if (!ref) return vazio(estado.apiErro ? `Não foi possível consultar a Open-Meteo agora (${estado.apiErro}).` : "Consultando a Open-Meteo…",
                          "Aguardando a observação da Open-Meteo.");
   const m = CONFIG.margens;
@@ -1077,7 +1124,7 @@ function renderValidacao() {
   }).join("");
   const idadeMin = Math.round((agoraS() - ult.ts) / 60);
   texto("val-sub", `Comparação entre a leitura da estação (${hhmm(ult.ts * 1000)}) e a observação da Open-Meteo (${hhmm(ref.ts * 1000)}). O desvio é a diferença absoluta entre as duas fontes.`
-    + (idadeMin > 10 ? ` Atenção: a última leitura da estação tem ${idadeMin} min.` : ""));
+    + (idadeMin > 10 ? ` Atenção: a última leitura da estação foi ${haTempo(agoraS() - ult.ts)}.` : ""));
   resumo.innerHTML = fora
     ? `<span class="val-aviso warning">${icone("shield", 20)}<span><b>${fora} ${fora === 1 ? "leitura fora da margem" : "leituras fora da margem"}</b><small>Recomendamos verificar a calibração</small></span></span>`
     : `<span class="val-aviso safe">${icone("check", 20)}<span><b>Todas dentro da margem</b><small>Sensor coerente com a Open-Meteo</small></span></span>`;
@@ -1095,9 +1142,11 @@ function renderPrevisao(d) {
     div.querySelector("b").textContent = "+" + f.pts;
     caixa.appendChild(div);
   });
-  texto("total-pts", `${d.est.total}: ${d.est.cat.toLowerCase()}`);
-  texto("total-nota", d.est.parcial ? "Estimativa parcial: faltam leituras para calcular a tendência da pressão, que é o fator de maior peso." : "");
+  texto("total-pts", d.antiga ? "Indisponível" : `${d.est.total}: ${d.est.cat.toLowerCase()}`);
+  texto("total-nota", d.antiga ? `Estação offline: os fatores abaixo vêm da última leitura (${quandoLeitura(d.ult.ts)}) e não valem para agora.`
+    : d.est.parcial ? "Estimativa parcial: faltam leituras para calcular a tendência da pressão, que é o fator de maior peso." : "");
   $("marcador").style.left = clip(d.est.total, 0, 100) + "%";
+  $("marcador").style.visibility = d.antiga ? "hidden" : "visible";
 }
 
 function renderAtividades() {
@@ -1191,6 +1240,7 @@ function mensagemAviso(canal = "telegram") {
     `🌤 ${f.b("ClimaSense")}\n📍 ${f.esc(localAtivo().nome)} · ${hhmm(Date.now())}`,
     `🌡 ${fmt(d.ult.t)} °C      💧 ${fmt(d.ult.u, 0)} %      🧭 ${fmt(d.ult.p)} hPa`
   ];
+  if (d.antiga) blocos[1] = `Estação offline desde ${dataHoraLeitura(d.ult.ts)}. Avaliação feita só com a previsão da API.`;
   for (const a of Object.values(atividadesAtivas())) {
     const r = avaliarAtividade(a, d.vars);
     blocos.push(`${icone(r.nivel)} ${f.b(a.nome)}\n${NIVEIS[r.nivel]}` + (r.motivos.length ? ` · ${f.esc(r.motivos[0].texto)}` : ""));
@@ -1264,7 +1314,7 @@ function exportarCsv() {
 
 function renderTudo() {
   const d = derivados();
-  renderStatus(); renderLeituras(d); renderHero(d); renderHoras(); renderRecomendacoes(d);
+  renderStatus(); renderAvisoAntigo(d); renderLeituras(d); renderHero(d); renderHoras(); renderRecomendacoes(d);
   renderPressao(d); renderChuva(d); renderApiGrafico(); renderAlertas(d); renderHistorico(); renderValidacao();
   renderPrevisao(d); renderPrevisaoDias(); renderJanela(); renderAtividades(); renderConta();
   verificarMudancas(d);
@@ -1406,9 +1456,19 @@ async function dbUsuario(metodo, caminho, corpo) {
     method: metodo, headers: { "Content-Type": "application/json", Authorization: "Bearer " + t },
     body: corpo === undefined ? undefined : JSON.stringify(corpo)
   });
-  if (!r.ok) throw new Error(r.status === 401 || r.status === 403
-    ? "Sem permissão no Firebase. Confira as regras do banco." : "Servidor respondeu HTTP " + r.status);
+  if (!r.ok) {
+    let det = "";
+    try { const j = await r.json(); det = String((j && (j.error || j.erro)) || ""); } catch (e) { /* sem corpo */ }
+    throw new Error(r.status === 401 || r.status === 403
+      ? `Sem permissão no Firebase${det ? " (" + det + ")" : ""}. Confira as regras do banco (firebase-rules.json).`
+      : `Servidor respondeu HTTP ${r.status}${det ? ": " + det : ""}`);
+  }
   return r.json();
+}
+const esperar = ms => new Promise(ok => setTimeout(ok, ms));
+async function gravarPerfilNovo(dados) {        // uma segunda tentativa cobre falha passageira logo após criar a conta
+  try { return await dbUsuario("PUT", "", dados); }
+  catch (e) { await esperar(800); return dbUsuario("PUT", "", dados); }
 }
 
 /* Atividades da conta nova: { ids: [recomendadas escolhidas], custom: [nomes criados] } */
@@ -1446,8 +1506,17 @@ async function contaCriar({ nome, email, senha, papel, perfis, estacao, local, a
   const s = gravarSessaoDe(j, email);
   const dados = { nome: nome.trim(), email, papel, perfis, estacao, regras, criadoEm: Date.now() };
   if (local) dados.local = local;
-  try { await dbUsuario("PUT", "", dados); }
-  catch (e) { throw new Error("Conta criada, mas não foi possível salvar o perfil: " + e.message); }
+  try { await gravarPerfilNovo(dados); }
+  catch (e) {
+    // A conta já existe no Firebase Authentication, mas o perfil não gravou (quase sempre as regras do banco).
+    // Guarda as escolhas neste navegador e encerra a sessão; ao entrar de novo o perfil é salvo.
+    try { localStorage.setItem("cadastro_pendente", JSON.stringify({ uid: s.uid, dados })); } catch (x) { /* sem armazenamento */ }
+    SESSAO.limpar();
+    const erro = new Error("Sua conta foi criada, mas o perfil não pôde ser salvo (" + e.message + "). Quando o problema for resolvido, entre com o mesmo e-mail e senha: suas escolhas ficam guardadas neste navegador.");
+    erro.contaCriada = true;
+    throw erro;
+  }
+  try { localStorage.removeItem("cadastro_pendente"); } catch (x) { /* ok */ }
   estado.conta = normalizarConta({ uid: s.uid, ...dados });
   aplicarEstacaoDaConta();
 }
@@ -1455,9 +1524,13 @@ async function carregarContaRemota() {
   const s = SESSAO.ler();
   if (!s) return;
   const d = await dbUsuario("GET", "");
-  if (!d) {   // login ok, mas sem perfil salvo: cria um perfil básico
-    const dados = { nome: (s.email || "").split("@")[0], email: s.email, papel: "usuario", perfis: ["escola"], criadoEm: Date.now() };
+  if (!d) {   // login ok, mas sem perfil salvo: usa o cadastro pendente deste navegador ou cria um perfil básico
+    let pend = null;
+    try { pend = JSON.parse(localStorage.getItem("cadastro_pendente") || "null"); } catch (e) { /* ignora */ }
+    const dados = (pend && pend.uid === s.uid && pend.dados) ? pend.dados
+      : { nome: (s.email || "").split("@")[0], email: s.email, papel: "usuario", perfis: ["escola"], criadoEm: Date.now() };
     await dbUsuario("PUT", "", dados);
+    try { localStorage.removeItem("cadastro_pendente"); } catch (e) { /* ok */ }
     estado.conta = normalizarConta({ uid: s.uid, ...dados });
     aplicarEstacaoDaConta();
     return;
@@ -1468,7 +1541,8 @@ async function carregarContaRemota() {
 async function contaEntrar(email, senha) {
   const j = await idCall("signInWithPassword", { email, password: senha });
   gravarSessaoDe(j, email);
-  await carregarContaRemota();
+  try { await carregarContaRemota(); }
+  catch (e) { SESSAO.limpar(); estado.conta = null; throw e; }   // não deixa uma sessão "pela metade" guardada
 }
 function contaContinuarLocal() {
   const c = lerContaLocal();
@@ -1485,7 +1559,7 @@ function contaSair() {
    Telegram, avisos já enviados) e limpa a tela (campos do Telegram, tabela da Agenda). Os dados da
    conta ficam no Firebase e voltam ao entrar de novo. No modo demonstração o perfil local é o
    "banco" e continua guardado; só deixa de estar ativo. */
-const CHAVES_DO_NAVEGADOR = ["sessao", "estacao", "tg_token", "tg_chat", "tg_auto", "agenda_tg_enviados", "agenda_tg_auto", "agenda_rascunho"];
+const CHAVES_DO_NAVEGADOR = ["sessao", "cadastro_pendente", "estacao", "tg_token", "tg_chat", "tg_auto", "agenda_tg_enviados", "agenda_tg_auto", "agenda_rascunho"];
 function limparDadosDoNavegador() {
   CHAVES_DO_NAVEGADOR.forEach(k => { try { localStorage.removeItem(k); } catch (e) { /* sem acesso: tudo bem */ } });
   estado.estacao = CONFIG.estacao; estado.leituras = [];
@@ -1990,7 +2064,10 @@ async function enviarModal() {
     cadastroAtiv.sel.clear(); cadastroAtiv.custom.length = 0;
     renderTudo(); renderRegras();
     if (window.Agenda && window.Agenda.aoMudarConta) window.Agenda.aoMudarConta();
-  } catch (e) { erro.textContent = e.message; }
+  } catch (e) {
+    if (e.contaCriada) definirModoModal("entrar");   // a conta existe: o próximo passo é entrar, não criar de novo
+    erro.textContent = e.message;
+  }
   finally { $("c-enviar").disabled = false; }
 }
 function ligarConta() {
@@ -2050,7 +2127,7 @@ function irParaAba(id) {
   if (id === "agenda" && typeof iniciarAgenda === "function") iniciarAgenda();   // agenda.js
   fecharMenu();
   window.scrollTo({ top: 0 });
-  try { history.replaceState(null, "", "#" + id); } catch (e) { /* ignora */ }
+  try { if (location.hash !== "#" + id) history.pushState(null, "", "#" + id); } catch (e) { /* ignora */ }
   window.dispatchEvent(new Event("resize"));
 }
 
@@ -2122,6 +2199,11 @@ function iniciar() {
   ligarConta();
   const inicial = (location.hash || "").slice(1);
   if (inicial && document.getElementById(inicial) && document.getElementById(inicial).classList.contains("aba")) irParaAba(inicial);
+  // mudar o # da URL ou usar o botão voltar também troca de aba
+  window.addEventListener("hashchange", () => {
+    const id = (location.hash || "").slice(1), sec = id && document.getElementById(id);
+    if (sec && sec.classList.contains("aba") && !sec.classList.contains("ativa")) irParaAba(id);
+  });
   restaurarConta();
   atualizar(); atualizarApi();
   setInterval(atualizar, CONFIG.atualizarMs);

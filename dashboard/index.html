@@ -78,6 +78,7 @@
         <button class="login-button" id="btn-conta"><svg class="i" data-i="user" data-size="18"></svg><span>Entrar</span></button>
       </div>
     </header>
+    <div class="aviso-antigo oculto" id="aviso-antigo" role="status"></div>
 
     <main>
 
@@ -109,7 +110,7 @@
           </div>
           <div class="updated">
             <span class="live-dot" id="h-dot"></span>
-            <span><small>Dados em tempo real</small><strong id="h-hora">—</strong></span>
+            <span><small id="h-hora-rot">Dados em tempo real</small><strong id="h-hora">—</strong></span>
           </div>
         </section>
 
@@ -338,7 +339,7 @@
 
         <section class="activity-feature">
           <div class="feature-copy">
-            <span class="eyebrow" style="color:#b9d9d0">MELHOR JANELA HOJE</span>
+            <span class="eyebrow" style="color:#b9d9d0">MELHOR JANELA NAS PRÓXIMAS 12 H</span>
             <h2 id="janela-titulo">Calculando…</h2>
             <p id="janela-texto">Aguardando a previsão da API.</p>
             <div id="janela-chips"></div>

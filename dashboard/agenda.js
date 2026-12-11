@@ -205,7 +205,7 @@
         planilha = window.jspreadsheet(document.getElementById("agenda-grid"), {
           data: linhasVazias(LINHAS_MINIMAS),
           columns: [
-            { type: "text", title: "Data (dd/mm/aaaa)", width: celular ? 105 : 130 },
+            { type: "text", title: "Data (dd/mm/aaaa)", width: celular ? 150 : 140 },
             { type: "text", title: "Atividade (evento)", width: celular ? 170 : 250 },
             { type: "text", title: "Responsável", width: celular ? 120 : 160 },
             { type: "dropdown", title: "Regra aplicada", width: celular ? 170 : 220, source: nomesDasRegras(), autocomplete: true }

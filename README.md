@@ -58,3 +58,15 @@ O token do bot do Telegram fica só no navegador de quem o configura. Use um bot
 Os limites das regras de atividades são exemplos e devem ser validados por professores e técnicos da área.
 
 Atividades e agenda: a conta nova começa sem atividades. No cadastro (e depois na aba Regras) a pessoa ativa as atividades recomendadas, cujos critérios são copiados para a conta e podem ser editados, ou cria as suas. É preciso ter pelo menos uma. Cada atividade tem um calendário para marcar os dias agendados do mês. A aba Agenda cruza esses dias com a previsão diária da Open-Meteo (até 15 dias) usando os critérios (Adiar, Atenção, Liberado) da própria atividade; a planilha importada é distribuída pelas atividades pela coluna Regra aplicada (ou, sem ela, pelo nome do evento). Critérios da estação (chance da estação e queda de pressão) não se aplicam a dias futuros.g 
+
+## Regras do Realtime Database (firebase-rules.json)
+
+O arquivo `firebase-rules.json`, na raiz do repositório, é o que deve ser colado em Realtime Database > Regras. Ele faz três coisas:
+
+- `/usuarios/{uid}`: só o próprio dono lê e grava (sem isso o cadastro cria a conta no Authentication, mas o perfil não grava e a pessoa não consegue entrar).
+- `/estacoes/{id}/leituras`: o ESP32 só consegue **criar** leituras novas (não altera nem apaga as antigas), em estações `estNN`, e com valores dentro de faixas plausíveis. Leitura falsa fora dessas faixas é recusada.
+- Todo o resto: leitura e escrita fechadas ao público. O dashboard lê pelas funções do Vercel, que usam a conta de serviço.
+
+Antes de publicar, teste no **Simulador de regras** do console (uma escrita sem login em `/estacoes/est02/leituras/1700000000` com `t`, `u`, `pe`, `p`, `ts` deve passar; um `t` de 500 deve falhar). Limite que continua: quem conhece a URL do banco ainda consegue gravar leituras *plausíveis* falsas, porque o ESP32 grava sem credencial. A correção completa é o ESP32 enviar para uma função do Vercel (`/api/ingest`) com uma chave do dispositivo, e então fechar `.write` em `/estacoes`.
+
+Se o cadastro mostrar "Sem permissão no Firebase", confira também se as regras antigas não são as do "modo de teste", que expiram depois de 30 dias (aparecem com uma condição `now < ...`).
