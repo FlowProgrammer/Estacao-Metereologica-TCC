@@ -2094,3 +2094,11 @@ dialog.auth-dialog[open] { animation: fadeIn 0.2s; }
 .btn-sm.perigo:hover { background: #f9e7e3; border-color: #d99f94; }
 @media (max-width: 720px) { .rede-acoes { white-space: normal; text-align: left; } .rede-faixa select { max-width: 100%; } }
 #rede .val-tabela td:first-child { min-width: 170px; }
+.rede-passos { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; border: 0; padding: 0; margin: 0 0 16px; }
+.rede-passos legend { font-weight: 700; margin-bottom: 8px; }
+.rede-passo { background: #f2f7f5; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.rede-passo label { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; }
+.rede-passo label b { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #377c70; color: #fff; font-size: 12px; }
+.rede-passo p { margin: 4px 0 8px; font-size: 12px; color: #6d7b78; }
+.rede-passo .rede-inline { display: flex; gap: 8px; }
+.rede-passo input { flex: 1; min-width: 0; }

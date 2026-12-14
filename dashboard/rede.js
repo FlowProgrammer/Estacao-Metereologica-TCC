@@ -419,58 +419,71 @@ function abrirFormRede(id) {
   estadoRede.editando = id || null;
   alvo.className = "panel rede-form";
   alvo.innerHTML = `<div class="panel-heading"><div><h2>${ex ? "Editar estação" : "Adicionar estação à rede"}</h2><p>O identificador é o ESTACAO_ID gravado no firmware (est01 a est99). A localização é opcional, mas sem ela a estação usa o local da conta.</p></div></div>
+    <fieldset class="rede-passos"><legend>Localização da estação</legend>
+      <div class="rede-passo"><label for="rf-cep"><b>1</b> Digite o CEP</label><p>Ele preenche a rua e o bairro.</p>
+        <span class="rede-inline"><input class="field-input" id="rf-cep" inputmode="numeric" maxlength="9" placeholder="00000-000"><button type="button" class="btn-sm solid" id="rf-buscar">Buscar CEP</button></span></div>
+      <div class="rede-passo" id="rf-passo2"><label for="rf-rua"><b>2</b> Confira a rua e localize</label><p>Preenche a latitude e a longitude.</p>
+        <span class="rede-inline"><input class="field-input" id="rf-rua" maxlength="120" placeholder="Rua e bairro"><button type="button" class="btn-sm solid" id="rf-buscar-rua">Localizar no mapa</button></span></div>
+    </fieldset>
     <div class="rede-grid">
-      <label>CEP do local da estação<span class="rede-inline"><input class="field-input" id="rf-cep" inputmode="numeric" maxlength="9" placeholder="00000-000"><button type="button" class="btn-sm" id="rf-buscar">Buscar</button></span></label>
-      <label>Ou busque pela rua e bairro<span class="rede-inline"><input class="field-input" id="rf-rua" maxlength="80" placeholder="Ex.: Rua Vênus, Muchila"><button type="button" class="btn-sm" id="rf-buscar-rua">Buscar</button></span></label>
       <label>Identificador<input class="field-input" id="rf-id" maxlength="5" placeholder="est03" value="${id || ""}" ${ex ? "disabled" : ""}></label>
       <label>Nome<input class="field-input" id="rf-nome" maxlength="40" placeholder="Ex.: Talhão norte" value="${escHtml(v.nome || "")}"></label>
       <label>Correção de temperatura (°C)<input class="field-input" id="rf-ct" inputmode="decimal" value="${cal.t}"></label>
       <label>Correção de umidade (pontos)<input class="field-input" id="rf-cu" inputmode="decimal" value="${cal.u}"></label>
       <label>Correção de pressão (hPa)<input class="field-input" id="rf-cp" inputmode="decimal" value="${cal.p}"></label>
     </div>
-    <details><summary>Coordenadas (preenchidas pelo CEP)</summary><div class="rede-grid">
+    <details open><summary>Coordenadas (preenchidas no passo 2)</summary><div class="rede-grid">
       <label>Latitude<input class="field-input" id="rf-lat" inputmode="decimal" placeholder="-12.270" value="${v.lat ?? ""}"></label>
       <label>Longitude<input class="field-input" id="rf-lon" inputmode="decimal" placeholder="-38.970" value="${v.lon ?? ""}"></label>
       <label>Altitude (m)<input class="field-input" id="rf-alt" inputmode="decimal" placeholder="211" value="${v.altitude ?? ""}"></label>
     </div></details>
     <p class="muted-note" id="rf-msg" role="status">A correção é somada à leitura (ex.: -2 em umidade se o sensor lê 2 pontos a mais que a referência).</p>
     <div class="rede-botoes"><button class="primary-btn" id="rf-salvar">Salvar estação</button><button class="outline-btn" id="rf-cancelar">Cancelar</button></div>`;
-  let buscado = "", busca = null;
-  const buscar = () => {
+  const msg = (texto, erro) => { const m = $("rf-msg"); m.className = erro ? "muted-note erro" : "muted-note"; m.textContent = texto; };
+  const json = async url => { const r = await fetch(url); if (!r.ok) throw new Error("A busca falhou. Tente de novo."); return r.json(); };
+  let cidade = String(localAtivo().nome).split(",").pop().replace(/\(.*?\)/, "").trim();
+  estadoRede.faltaLocalizar = false;
+  const pedirLocalizar = () => { estadoRede.faltaLocalizar = !!$("rf-rua").value.trim(); };
+  $("rf-rua").addEventListener("input", pedirLocalizar);
+
+  // passo 1: o CEP só preenche o endereço
+  $("rf-buscar").addEventListener("click", async () => {
     const cep = $("rf-cep").value.replace(/\D/g, "");
-    if (cep === buscado && busca) return busca;
-    buscado = cep;
-    const m = $("rf-msg"); m.className = "muted-note"; m.textContent = "Buscando o CEP…";
-    return busca = buscarCep(cep).then(l => {
-      if (cep !== buscado) return false;
-      if (l.centro) {   // o centro da cidade não serve para uma estação: não mexe nas coordenadas
-        m.className = "muted-note erro"; m.textContent = "Esse CEP só indica o centro da cidade. Use a busca por rua e bairro.";
-        return false;
-      }
-      $("rf-lat").value = l.lat; $("rf-lon").value = l.lon; $("rf-alt").value = l.altitude;
-      m.textContent = `Encontrado: ${l.nome}${l.aviso}. Clique em Salvar estação.`;
-      return true;
-    }).catch(e => { if (cep === buscado) { busca = null; m.className = "muted-note erro"; m.textContent = e.message; } return false; });
-  };
-  estadoRede.buscarCepForm = () => $("rf-cep").value.trim() ? buscar() : Promise.resolve(true);
-  $("rf-buscar-rua").addEventListener("click", async () => {
-    const m = $("rf-msg"), rua = $("rf-rua").value.trim();
-    if (!rua) return;
-    m.className = "muted-note"; m.textContent = "Buscando o endereço…";
+    if (cep.length !== 8) return msg("Informe um CEP com 8 números.", true);
+    msg("Buscando o CEP…");
     try {
-      const cidade = String(localAtivo().nome).split(",").pop().replace(/\(.*?\)/, "").trim();
-      const json = async url => { const r = await fetch(url); if (!r.ok) throw new Error("A busca falhou. Tente de novo."); return r.json(); };
-      const q = new URLSearchParams({ format: "jsonv2", limit: "1", countrycodes: "br", q: `${rua}, ${cidade}` });
-      const a = (await json(`https://nominatim.openstreetmap.org/search?${q}`))[0];
-      if (!a) throw new Error("Rua não encontrada no mapa. Confira o nome ou tente uma rua próxima.");
-      const alt = (await json(`https://api.open-meteo.com/v1/elevation?latitude=${a.lat}&longitude=${a.lon}`)).elevation[0];
-      $("rf-lat").value = Number(a.lat).toFixed(4); $("rf-lon").value = Number(a.lon).toFixed(4); $("rf-alt").value = Math.round(alt);
-      $("rf-cep").value = "";
-      m.textContent = `Encontrado: ${a.display_name}. Clique em Salvar estação.`;
-    } catch (e) { m.className = "muted-note erro"; m.textContent = e.message; }
+      let e;
+      try { const j = await json(`https://brasilapi.com.br/api/cep/v2/${cep}`); e = { rua: j.street, bairro: j.neighborhood, cidade: j.city }; }
+      catch (x) { const j = await json(`https://viacep.com.br/ws/${cep}/json/`); if (j.erro) throw new Error("CEP não encontrado."); e = { rua: j.logradouro, bairro: j.bairro, cidade: j.localidade }; }
+      cidade = e.cidade || cidade;
+      $("rf-rua").value = [e.rua, e.bairro].filter(Boolean).join(", ");
+      pedirLocalizar();
+      $("rf-rua").focus();
+      msg(e.rua ? "Rua preenchida. Agora clique em Localizar no mapa (passo 2)." : "Esse CEP não traz a rua. Escreva a rua no passo 2 e clique em Localizar no mapa.");
+    } catch (x) { msg(x.message, true); }
   });
-  $("rf-buscar").addEventListener("click", () => { busca = null; buscar(); });
-  $("rf-cep").addEventListener("input", () => { if ($("rf-cep").value.replace(/\D/g, "").length === 8) buscar(); });
+
+  // passo 2: a rua vira latitude e longitude
+  $("rf-buscar-rua").addEventListener("click", async () => {
+    const texto = $("rf-rua").value.trim();
+    if (!texto) return msg("Escreva a rua e o bairro.", true);
+    msg("Procurando no mapa…");
+    try {
+      const partes = texto.split(",").map(t => t.trim()).filter(Boolean);
+      const tentativas = partes.length > 1 ? [texto, partes[0], partes[partes.length - 1]] : [texto];
+      let achado = null, termo = "";
+      for (termo of tentativas) {
+        const q = new URLSearchParams({ format: "jsonv2", limit: "1", countrycodes: "br", q: `${termo}, ${cidade}` });
+        achado = (await json(`https://nominatim.openstreetmap.org/search?${q}`))[0];
+        if (achado) break;
+      }
+      if (!achado) throw new Error("Rua não encontrada no mapa. Confira o nome ou tente uma rua próxima.");
+      const alt = (await json(`https://api.open-meteo.com/v1/elevation?latitude=${achado.lat}&longitude=${achado.lon}`)).elevation[0];
+      $("rf-lat").value = Number(achado.lat).toFixed(4); $("rf-lon").value = Number(achado.lon).toFixed(4); $("rf-alt").value = Math.round(alt);
+      estadoRede.faltaLocalizar = false;
+      msg(`Encontrado: ${achado.display_name}.${partes.length > 1 && termo === partes[partes.length - 1] ? " Posição aproximada pelo bairro." : ""} Agora clique em Salvar estação.`);
+    } catch (x) { msg(x.message, true); }
+  });
   $("rf-cancelar").addEventListener("click", fecharFormRede);
   $("rf-salvar").addEventListener("click", salvarFormRede);
   alvo.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -484,7 +497,7 @@ async function salvarFormRede() {
     if (!/^est\d{2}$/.test(id)) throw new Error("O identificador precisa ser est seguido de 2 números, como est03.");
     const nome = $("rf-nome").value.trim();
     if (!nome) throw new Error("Dê um nome à estação.");
-    if (!(await estadoRede.buscarCepForm())) return;   // espera o CEP antes de salvar
+    if (estadoRede.faltaLocalizar) throw new Error("Falta o passo 2: clique em Localizar no mapa antes de salvar.");
     const campo = k => $(k).value.trim().replace(",", ".");
     const lat = campo("rf-lat"), lon = campo("rf-lon"), alt = campo("rf-alt");
     const algum = lat !== "" || lon !== "";
