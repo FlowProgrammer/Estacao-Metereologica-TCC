@@ -421,6 +421,7 @@ function abrirFormRede(id) {
   alvo.innerHTML = `<div class="panel-heading"><div><h2>${ex ? "Editar estação" : "Adicionar estação à rede"}</h2><p>O identificador é o ESTACAO_ID gravado no firmware (est01 a est99). A localização é opcional, mas sem ela a estação usa o local da conta.</p></div></div>
     <div class="rede-grid">
       <label>CEP do local da estação<span class="rede-inline"><input class="field-input" id="rf-cep" inputmode="numeric" maxlength="9" placeholder="00000-000"><button type="button" class="btn-sm" id="rf-buscar">Buscar</button></span></label>
+      <label>Ou busque pela rua e bairro<span class="rede-inline"><input class="field-input" id="rf-rua" maxlength="80" placeholder="Ex.: Rua Vênus, Muchila"><button type="button" class="btn-sm" id="rf-buscar-rua">Buscar</button></span></label>
       <label>Identificador<input class="field-input" id="rf-id" maxlength="5" placeholder="est03" value="${id || ""}" ${ex ? "disabled" : ""}></label>
       <label>Nome<input class="field-input" id="rf-nome" maxlength="40" placeholder="Ex.: Talhão norte" value="${escHtml(v.nome || "")}"></label>
       <label>Correção de temperatura (°C)<input class="field-input" id="rf-ct" inputmode="decimal" value="${cal.t}"></label>
@@ -440,15 +441,34 @@ function abrirFormRede(id) {
     if (cep === buscado && busca) return busca;
     buscado = cep;
     const m = $("rf-msg"); m.className = "muted-note"; m.textContent = "Buscando o CEP…";
-    ["rf-lat", "rf-lon", "rf-alt"].forEach(k => { $(k).value = ""; });
     return busca = buscarCep(cep).then(l => {
       if (cep !== buscado) return false;
+      if (l.centro) {   // o centro da cidade não serve para uma estação: não mexe nas coordenadas
+        m.className = "muted-note erro"; m.textContent = "Esse CEP só indica o centro da cidade. Use a busca por rua e bairro.";
+        return false;
+      }
       $("rf-lat").value = l.lat; $("rf-lon").value = l.lon; $("rf-alt").value = l.altitude;
       m.textContent = `Encontrado: ${l.nome}${l.aviso}. Clique em Salvar estação.`;
       return true;
     }).catch(e => { if (cep === buscado) { busca = null; m.className = "muted-note erro"; m.textContent = e.message; } return false; });
   };
   estadoRede.buscarCepForm = () => $("rf-cep").value.trim() ? buscar() : Promise.resolve(true);
+  $("rf-buscar-rua").addEventListener("click", async () => {
+    const m = $("rf-msg"), rua = $("rf-rua").value.trim();
+    if (!rua) return;
+    m.className = "muted-note"; m.textContent = "Buscando o endereço…";
+    try {
+      const cidade = String(localAtivo().nome).split(",").pop().replace(/\(.*?\)/, "").trim();
+      const json = async url => { const r = await fetch(url); if (!r.ok) throw new Error("A busca falhou. Tente de novo."); return r.json(); };
+      const q = new URLSearchParams({ format: "jsonv2", limit: "1", countrycodes: "br", q: `${rua}, ${cidade}` });
+      const a = (await json(`https://nominatim.openstreetmap.org/search?${q}`))[0];
+      if (!a) throw new Error("Rua não encontrada no mapa. Confira o nome ou tente uma rua próxima.");
+      const alt = (await json(`https://api.open-meteo.com/v1/elevation?latitude=${a.lat}&longitude=${a.lon}`)).elevation[0];
+      $("rf-lat").value = Number(a.lat).toFixed(4); $("rf-lon").value = Number(a.lon).toFixed(4); $("rf-alt").value = Math.round(alt);
+      $("rf-cep").value = "";
+      m.textContent = `Encontrado: ${a.display_name}. Clique em Salvar estação.`;
+    } catch (e) { m.className = "muted-note erro"; m.textContent = e.message; }
+  });
   $("rf-buscar").addEventListener("click", () => { busca = null; buscar(); });
   $("rf-cep").addEventListener("input", () => { if ($("rf-cep").value.replace(/\D/g, "").length === 8) buscar(); });
   $("rf-cancelar").addEventListener("click", fecharFormRede);

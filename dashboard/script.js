@@ -1997,7 +1997,7 @@ async function buscarCep(cep) {
   } catch (e) { /* usa a altitude da geocodificação, se houver */ }
   if (!Number.isFinite(altitude)) throw new Error("Não consegui obter a altitude desse local.");
   const nome = [end.bairro, end.cidade && `${end.cidade} (${end.uf})`].filter(Boolean).join(", ");
-  return { nome, lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, altitude: Math.round(altitude), exato,
+  return { nome, lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, altitude: Math.round(altitude), exato, centro: !exato && !pelaRua,
     aviso: exato ? "" : pelaRua ? ` (posição aproximada pelo ${pelaRua === "rua" ? "nome da rua" : "bairro"})` : " (centro da cidade; ajuste se souber o local exato)" };
 }
 
