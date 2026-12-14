@@ -208,7 +208,7 @@ function redeDesvioTxt(v, un, d = 1) { return v == null ? "—" : `${sgn(v, d)} 
 
 function renderRede() {
   const alvo = $("rede-dados");
-  if (!alvo) return;
+  if (!alvo || mapaRedeEstado.arrastando) return;   // não redesenha no meio de um arraste
   const c = estado.conta;
   $("rede-add").classList.toggle("oculto", !c);
   if (!c) {
@@ -254,7 +254,7 @@ function renderRede() {
     <p class="muted-note" style="margin:-4px 0 14px">Valores no ponto <b>${escHtml(ponto.nome)}</b> (${_f(ponto.alt, 0)} m): temperatura e umidade das estações em altitudes diferentes são levadas à do ponto. Estações mais perto pesam mais.</p>`;
   }
 
-  h += `<section class="panel rede-mapa"><div class="panel-heading"><div><h2>Mapa da rede</h2><p>Leituras de cada estação na região. A linha liga o cartão ao local cadastrado e é mais grossa quanto maior o peso da estação.</p></div></div><div id="rede-mapa-slot"></div><div class="rede-legenda"><span><i style="background:#377c70"></i>em consenso</span><span><i style="background:#c98a2b"></i>diverge</span><span><i style="background:#c76d5d"></i>fora do padrão</span><span><i style="background:#9aa6a3"></i>offline</span><span>◇ ponto de interesse</span></div></section>`;
+  h += `<section class="panel rede-mapa"><div class="panel-heading"><div><h2>Mapa da rede</h2><p>Leituras de cada estação na região. Arraste um cartão até onde a estação está, e o losango até o local de interesse. A linha liga o cartão à posição salva e é mais grossa quanto maior o peso da estação.</p></div></div><div id="rede-mapa-slot"></div><div class="rede-legenda"><span><i style="background:#377c70"></i>em consenso</span><span><i style="background:#c98a2b"></i>diverge</span><span><i style="background:#c76d5d"></i>fora do padrão</span><span><i style="background:#9aa6a3"></i>offline</span><span>◇ ponto de interesse</span></div></section>`;
 
   const selo = i => {
     if (!i.ult) return `<span class="val-selo mudo">Sem leituras</span>`;
@@ -311,7 +311,7 @@ function renderRede() {
 
 /* Mapa da região (Leaflet + OpenStreetMap). O elemento é criado uma vez e reaproveitado a cada
    atualização, para o zoom e a posição escolhidos pela pessoa não se perderem. */
-const mapaRedeEstado = { el: null, mapa: null, camada: null, assinatura: "", itens: [], ponto: null };
+const mapaRedeEstado = { el: null, mapa: null, camada: null, assinatura: "", itens: [], ponto: null, arrastando: false };
 
 function montarMapaRede(fus, ponto) {
   const slot = $("rede-mapa-slot");
@@ -340,7 +340,8 @@ function montarMapaRede(fus, ponto) {
   // com a aba escondida o mapa mede 0 x 0 e o zoom sairia errado: enquadra quando ele aparecer
   if (!m.el.clientWidth || !m.el.clientHeight) return;
   const assinatura = JSON.stringify([ponto.lat, ponto.lon, itens.map(i => [i.id, i.lat, i.lon])]);
-  if (assinatura !== m.assinatura) {
+  if (m.assinatura === "manter") m.assinatura = assinatura;
+  else if (assinatura !== m.assinatura) {
     m.assinatura = assinatura;
     const limites = L.latLngBounds(itens.map(i => [i.lat, i.lon]).concat([[ponto.lat, ponto.lon]]));
     // zoom máximo 15: mostra o bairro e os arredores, mesmo com todas as estações no mesmo ponto
@@ -354,7 +355,7 @@ function montarMapaRede(fus, ponto) {
    do local, cada um ligado por uma linha à posição verdadeira da estação. */
 function desenharMapaRede() {
   const { mapa, camada, itens, ponto } = mapaRedeEstado;
-  if (!mapa || !ponto || !mapa._loaded) return;
+  if (!mapa || !ponto || !mapa._loaded || mapaRedeEstado.arrastando) return;
   camada.clearLayers();
   const estreito = mapa.getSize().x < 500, w = estreito ? 140 : 164, hc = 74;
   const grupos = [];
@@ -365,7 +366,8 @@ function desenharMapaRede() {
       if (grupos[g].some(o => Math.abs(o.q.x - q.x) < w + 40 && Math.abs(o.q.y - q.y) < hc + 30)) novoGrupo = novoGrupo.concat(grupos.splice(g, 1)[0]);
     grupos.push(novoGrupo);
   });
-  L.marker([ponto.lat, ponto.lon], { icon: L.divIcon({ className: "rede-alvo", iconSize: [14, 14] }), title: `Ponto de interesse: ${ponto.nome}` }).addTo(camada);
+  const alvoM = L.marker([ponto.lat, ponto.lon], { draggable: estadoRede.pontoId === "conta", icon: L.divIcon({ className: "rede-alvo", iconSize: [18, 18] }), zIndexOffset: -100, title: `Ponto de interesse: ${ponto.nome} (arraste para mudar o local da conta)` }).addTo(camada);
+  ligarArraste(alvoM, null);
   grupos.forEach(g => {
     g.sort((a, b) => a.i.id.localeCompare(b.i.id));
     const cx = g.reduce((s, o) => s + o.q.x, 0) / g.length, cy = g.reduce((s, o) => s + o.q.y, 0) / g.length;
@@ -380,11 +382,31 @@ function desenharMapaRede() {
       const valores = i.ativa && i.bruto
         ? `<strong>${_f(i.bruto.t)} °C · ${_f(i.bruto.u, 0)} %</strong><span>${_f(i.bruto.p)} hPa</span>`
         : `<strong>offline</strong>`;
-      L.marker(destino, {
+      const cartaoM = L.marker(destino, {
+        draggable: true,
         icon: L.divIcon({ className: "rede-cartao", iconSize: [w, hc], html: `<div style="border-left-color:${cor}"><b>${escHtml(i.nome)}</b>${valores}</div>` }),
-        title: `${i.nome} (${i.id})${i.semLocal ? ": sem local próprio" : ""}`
+        title: `${i.nome} (${i.id}): arraste até o local da estação`
       }).addTo(camada);
+      ligarArraste(cartaoM, i.id);
     });
+  });
+}
+
+/* Arrastar um cartão muda a posição da estação; arrastar o losango muda o local da conta.
+   A nova posição é o ponto onde o marcador foi solto. */
+function ligarArraste(marcador, id) {
+  marcador.on("dragstart", () => { mapaRedeEstado.arrastando = true; });
+  marcador.on("dragend", async () => {
+    const p = marcador.getLatLng().wrap();
+    const lat = Math.round(p.lat * 1e4) / 1e4, lon = Math.round(p.lng * 1e4) / 1e4;
+    mapaRedeEstado.arrastando = false;
+    mapaRedeEstado.assinatura = "manter";          // mantém o zoom e a área que a pessoa escolheu
+    try {
+      if (id) await gravarRede({ ...estado.conta.rede, [id]: { ...estado.conta.rede[id], lat, lon } });
+      else { await salvarCamposConta({ local: { ...localAtivo(), lat, lon } }); atualizarTextosLocal(); }
+      avisar(id ? `Posição da estação ${id} salva.` : "Local da conta salvo.");
+    } catch (e) { avisar(e.message, true); }
+    renderRede();
   });
 }
 
