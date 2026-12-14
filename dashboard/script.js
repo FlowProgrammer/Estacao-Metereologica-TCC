@@ -1972,12 +1972,14 @@ async function buscarCep(cep) {
   }
   let altGeo = null;
   // sem coordenadas no CEP: procura a rua no OpenStreetMap antes de usar o centro da cidade
-  if (lat === null && end.rua) {
+  // tenta a rua e depois o bairro; o centro da cidade é o último recurso
+  for (const trecho of [end.rua, end.bairro]) {
+    if (lat !== null || !trecho) continue;
     try {
-      const q = new URLSearchParams({ format: "jsonv2", limit: "1", countrycodes: "br", street: end.rua, city: end.cidade, state: UF_ESTADO[end.uf] || end.uf });
+      const q = new URLSearchParams({ format: "jsonv2", limit: "1", countrycodes: "br", q: `${trecho}, ${end.cidade}, ${UF_ESTADO[end.uf] || end.uf}` });
       const r = (await json(`https://nominatim.openstreetmap.org/search?${q}`))[0];
-      if (r && Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lon))) { lat = Number(r.lat); lon = Number(r.lon); pelaRua = true; }
-    } catch (e) { /* segue para o centro da cidade */ }
+      if (r && Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lon))) { lat = Number(r.lat); lon = Number(r.lon); pelaRua = trecho === end.rua ? "rua" : "bairro"; }
+    } catch (e) { /* tenta o próximo */ }
   }
   if (lat === null) {
     try {
@@ -1996,7 +1998,7 @@ async function buscarCep(cep) {
   if (!Number.isFinite(altitude)) throw new Error("Não consegui obter a altitude desse local.");
   const nome = [end.bairro, end.cidade && `${end.cidade} (${end.uf})`].filter(Boolean).join(", ");
   return { nome, lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, altitude: Math.round(altitude), exato,
-    aviso: exato ? "" : pelaRua ? " (posição aproximada pela rua; confira no mapa)" : " (centro da cidade; ajuste se souber o local exato)" };
+    aviso: exato ? "" : pelaRua ? ` (posição aproximada pelo ${pelaRua === "rua" ? "nome da rua" : "bairro"})` : " (centro da cidade; ajuste se souber o local exato)" };
 }
 
 function preencherSeletoresEstacao() {

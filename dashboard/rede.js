@@ -208,7 +208,7 @@ function redeDesvioTxt(v, un, d = 1) { return v == null ? "—" : `${sgn(v, d)} 
 
 function renderRede() {
   const alvo = $("rede-dados");
-  if (!alvo || mapaRedeEstado.arrastando) return;   // não redesenha no meio de um arraste
+  if (!alvo) return;
   const c = estado.conta;
   $("rede-add").classList.toggle("oculto", !c);
   if (!c) {
@@ -254,7 +254,7 @@ function renderRede() {
     <p class="muted-note" style="margin:-4px 0 14px">Valores no ponto <b>${escHtml(ponto.nome)}</b> (${_f(ponto.alt, 0)} m): temperatura e umidade das estações em altitudes diferentes são levadas à do ponto. Estações mais perto pesam mais.</p>`;
   }
 
-  h += `<section class="panel rede-mapa"><div class="panel-heading"><div><h2>Mapa da rede</h2><p>Leituras de cada estação na região. Arraste um cartão até onde a estação está, e o losango até o local de interesse. A linha liga o cartão à posição salva e é mais grossa quanto maior o peso da estação.</p></div></div><div id="rede-mapa-slot"></div><div class="rede-legenda"><span><i style="background:#377c70"></i>em consenso</span><span><i style="background:#c98a2b"></i>diverge</span><span><i style="background:#c76d5d"></i>fora do padrão</span><span><i style="background:#9aa6a3"></i>offline</span><span>◇ ponto de interesse</span></div></section>`;
+  h += `<section class="panel rede-mapa"><div class="panel-heading"><div><h2>Mapa da rede</h2><p>Leituras de cada estação na região. A linha liga o cartão ao local cadastrado e é mais grossa quanto maior o peso da estação.</p></div></div><div id="rede-mapa-slot"></div><div class="rede-legenda"><span><i style="background:#377c70"></i>em consenso</span><span><i style="background:#c98a2b"></i>diverge</span><span><i style="background:#c76d5d"></i>fora do padrão</span><span><i style="background:#9aa6a3"></i>offline</span><span>◇ ponto de interesse</span></div></section>`;
 
   const selo = i => {
     if (!i.ult) return `<span class="val-selo mudo">Sem leituras</span>`;
@@ -311,7 +311,7 @@ function renderRede() {
 
 /* Mapa da região (Leaflet + OpenStreetMap). O elemento é criado uma vez e reaproveitado a cada
    atualização, para o zoom e a posição escolhidos pela pessoa não se perderem. */
-const mapaRedeEstado = { el: null, mapa: null, camada: null, assinatura: "", itens: [], ponto: null, arrastando: false };
+const mapaRedeEstado = { el: null, mapa: null, camada: null, assinatura: "", itens: [], ponto: null };
 
 function montarMapaRede(fus, ponto) {
   const slot = $("rede-mapa-slot");
@@ -340,8 +340,7 @@ function montarMapaRede(fus, ponto) {
   // com a aba escondida o mapa mede 0 x 0 e o zoom sairia errado: enquadra quando ele aparecer
   if (!m.el.clientWidth || !m.el.clientHeight) return;
   const assinatura = JSON.stringify([ponto.lat, ponto.lon, itens.map(i => [i.id, i.lat, i.lon])]);
-  if (m.assinatura === "manter") m.assinatura = assinatura;
-  else if (assinatura !== m.assinatura) {
+  if (assinatura !== m.assinatura) {
     m.assinatura = assinatura;
     const limites = L.latLngBounds(itens.map(i => [i.lat, i.lon]).concat([[ponto.lat, ponto.lon]]));
     // zoom máximo 15: mostra o bairro e os arredores, mesmo com todas as estações no mesmo ponto
@@ -355,7 +354,7 @@ function montarMapaRede(fus, ponto) {
    do local, cada um ligado por uma linha à posição verdadeira da estação. */
 function desenharMapaRede() {
   const { mapa, camada, itens, ponto } = mapaRedeEstado;
-  if (!mapa || !ponto || !mapa._loaded || mapaRedeEstado.arrastando) return;
+  if (!mapa || !ponto || !mapa._loaded) return;
   camada.clearLayers();
   const estreito = mapa.getSize().x < 500, w = estreito ? 140 : 164, hc = 74;
   const grupos = [];
@@ -366,8 +365,7 @@ function desenharMapaRede() {
       if (grupos[g].some(o => Math.abs(o.q.x - q.x) < w + 40 && Math.abs(o.q.y - q.y) < hc + 30)) novoGrupo = novoGrupo.concat(grupos.splice(g, 1)[0]);
     grupos.push(novoGrupo);
   });
-  const alvoM = L.marker([ponto.lat, ponto.lon], { draggable: estadoRede.pontoId === "conta", icon: L.divIcon({ className: "rede-alvo", iconSize: [18, 18] }), zIndexOffset: -100, title: `Ponto de interesse: ${ponto.nome} (arraste para mudar o local da conta)` }).addTo(camada);
-  ligarArraste(alvoM, null);
+  L.marker([ponto.lat, ponto.lon], { icon: L.divIcon({ className: "rede-alvo", iconSize: [14, 14] }), title: `Ponto de interesse: ${ponto.nome}` }).addTo(camada);
   grupos.forEach(g => {
     g.sort((a, b) => a.i.id.localeCompare(b.i.id));
     const cx = g.reduce((s, o) => s + o.q.x, 0) / g.length, cy = g.reduce((s, o) => s + o.q.y, 0) / g.length;
@@ -382,31 +380,11 @@ function desenharMapaRede() {
       const valores = i.ativa && i.bruto
         ? `<strong>${_f(i.bruto.t)} °C · ${_f(i.bruto.u, 0)} %</strong><span>${_f(i.bruto.p)} hPa</span>`
         : `<strong>offline</strong>`;
-      const cartaoM = L.marker(destino, {
-        draggable: true,
+      L.marker(destino, {
         icon: L.divIcon({ className: "rede-cartao", iconSize: [w, hc], html: `<div style="border-left-color:${cor}"><b>${escHtml(i.nome)}</b>${valores}</div>` }),
-        title: `${i.nome} (${i.id}): arraste até o local da estação`
+        title: `${i.nome} (${i.id})${i.semLocal ? ": sem local próprio" : ""}`
       }).addTo(camada);
-      ligarArraste(cartaoM, i.id);
     });
-  });
-}
-
-/* Arrastar um cartão muda a posição da estação; arrastar o losango muda o local da conta.
-   A nova posição é o ponto onde o marcador foi solto. */
-function ligarArraste(marcador, id) {
-  marcador.on("dragstart", () => { mapaRedeEstado.arrastando = true; });
-  marcador.on("dragend", async () => {
-    const p = marcador.getLatLng().wrap();
-    const lat = Math.round(p.lat * 1e4) / 1e4, lon = Math.round(p.lng * 1e4) / 1e4;
-    mapaRedeEstado.arrastando = false;
-    mapaRedeEstado.assinatura = "manter";          // mantém o zoom e a área que a pessoa escolheu
-    try {
-      if (id) await gravarRede({ ...estado.conta.rede, [id]: { ...estado.conta.rede[id], lat, lon } });
-      else { await salvarCamposConta({ local: { ...localAtivo(), lat, lon } }); atualizarTextosLocal(); }
-      avisar(id ? `Posição da estação ${id} salva.` : "Local da conta salvo.");
-    } catch (e) { avisar(e.message, true); }
-    renderRede();
   });
 }
 
@@ -442,26 +420,37 @@ function abrirFormRede(id) {
   alvo.className = "panel rede-form";
   alvo.innerHTML = `<div class="panel-heading"><div><h2>${ex ? "Editar estação" : "Adicionar estação à rede"}</h2><p>O identificador é o ESTACAO_ID gravado no firmware (est01 a est99). A localização é opcional, mas sem ela a estação usa o local da conta.</p></div></div>
     <div class="rede-grid">
+      <label>CEP do local da estação<span class="rede-inline"><input class="field-input" id="rf-cep" inputmode="numeric" maxlength="9" placeholder="00000-000"><button type="button" class="btn-sm" id="rf-buscar">Buscar</button></span></label>
       <label>Identificador<input class="field-input" id="rf-id" maxlength="5" placeholder="est03" value="${id || ""}" ${ex ? "disabled" : ""}></label>
       <label>Nome<input class="field-input" id="rf-nome" maxlength="40" placeholder="Ex.: Talhão norte" value="${escHtml(v.nome || "")}"></label>
-      <label>CEP (preenche local e altitude)<span class="rede-inline"><input class="field-input" id="rf-cep" inputmode="numeric" maxlength="9" placeholder="00000-000"><button type="button" class="btn-sm" id="rf-buscar">Buscar</button></span></label>
-      <label>Latitude<input class="field-input" id="rf-lat" inputmode="decimal" placeholder="-12.270" value="${v.lat ?? ""}"></label>
-      <label>Longitude<input class="field-input" id="rf-lon" inputmode="decimal" placeholder="-38.970" value="${v.lon ?? ""}"></label>
-      <label>Altitude (m)<input class="field-input" id="rf-alt" inputmode="decimal" placeholder="211" value="${v.altitude ?? ""}"></label>
       <label>Correção de temperatura (°C)<input class="field-input" id="rf-ct" inputmode="decimal" value="${cal.t}"></label>
       <label>Correção de umidade (pontos)<input class="field-input" id="rf-cu" inputmode="decimal" value="${cal.u}"></label>
       <label>Correção de pressão (hPa)<input class="field-input" id="rf-cp" inputmode="decimal" value="${cal.p}"></label>
     </div>
+    <details><summary>Coordenadas (preenchidas pelo CEP)</summary><div class="rede-grid">
+      <label>Latitude<input class="field-input" id="rf-lat" inputmode="decimal" placeholder="-12.270" value="${v.lat ?? ""}"></label>
+      <label>Longitude<input class="field-input" id="rf-lon" inputmode="decimal" placeholder="-38.970" value="${v.lon ?? ""}"></label>
+      <label>Altitude (m)<input class="field-input" id="rf-alt" inputmode="decimal" placeholder="211" value="${v.altitude ?? ""}"></label>
+    </div></details>
     <p class="muted-note" id="rf-msg" role="status">A correção é somada à leitura (ex.: -2 em umidade se o sensor lê 2 pontos a mais que a referência).</p>
     <div class="rede-botoes"><button class="primary-btn" id="rf-salvar">Salvar estação</button><button class="outline-btn" id="rf-cancelar">Cancelar</button></div>`;
-  $("rf-buscar").addEventListener("click", async () => {
-    const m = $("rf-msg"); m.className = "muted-note"; m.textContent = "Buscando…";
-    try {
-      const l = await buscarCep($("rf-cep").value);
+  let buscado = "", busca = null;
+  const buscar = () => {
+    const cep = $("rf-cep").value.replace(/\D/g, "");
+    if (cep === buscado && busca) return busca;
+    buscado = cep;
+    const m = $("rf-msg"); m.className = "muted-note"; m.textContent = "Buscando o CEP…";
+    ["rf-lat", "rf-lon", "rf-alt"].forEach(k => { $(k).value = ""; });
+    return busca = buscarCep(cep).then(l => {
+      if (cep !== buscado) return false;
       $("rf-lat").value = l.lat; $("rf-lon").value = l.lon; $("rf-alt").value = l.altitude;
-      m.textContent = `${l.nome} · altitude ${l.altitude} m` + l.aviso;
-    } catch (e) { m.className = "muted-note erro"; m.textContent = e.message; }
-  });
+      m.textContent = `Encontrado: ${l.nome}${l.aviso}. Clique em Salvar estação.`;
+      return true;
+    }).catch(e => { if (cep === buscado) { busca = null; m.className = "muted-note erro"; m.textContent = e.message; } return false; });
+  };
+  estadoRede.buscarCepForm = () => $("rf-cep").value.trim() ? buscar() : Promise.resolve(true);
+  $("rf-buscar").addEventListener("click", () => { busca = null; buscar(); });
+  $("rf-cep").addEventListener("input", () => { if ($("rf-cep").value.replace(/\D/g, "").length === 8) buscar(); });
   $("rf-cancelar").addEventListener("click", fecharFormRede);
   $("rf-salvar").addEventListener("click", salvarFormRede);
   alvo.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -475,6 +464,7 @@ async function salvarFormRede() {
     if (!/^est\d{2}$/.test(id)) throw new Error("O identificador precisa ser est seguido de 2 números, como est03.");
     const nome = $("rf-nome").value.trim();
     if (!nome) throw new Error("Dê um nome à estação.");
+    if (!(await estadoRede.buscarCepForm())) return;   // espera o CEP antes de salvar
     const campo = k => $(k).value.trim().replace(",", ".");
     const lat = campo("rf-lat"), lon = campo("rf-lon"), alt = campo("rf-alt");
     const algum = lat !== "" || lon !== "";
