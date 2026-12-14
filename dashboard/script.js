@@ -1954,10 +1954,10 @@ async function buscarCep(cep) {
   cep = String(cep || "").replace(/\D/g, "");
   if (cep.length !== 8) throw new Error("Informe um CEP com 8 números.");
   const json = async url => { const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); };
-  let end = null, lat = null, lon = null, exato = false;
+  let end = null, lat = null, lon = null, exato = false, pelaRua = false;
   try {
     const j = await json(`https://brasilapi.com.br/api/cep/v2/${cep}`);
-    end = { cidade: j.city, uf: j.state, bairro: j.neighborhood };
+    end = { cidade: j.city, uf: j.state, bairro: j.neighborhood, rua: j.street };
     const c = j.location && j.location.coordinates;
     if (c && Number.isFinite(Number(c.latitude)) && Number.isFinite(Number(c.longitude)) && c.latitude !== "" && c.longitude !== "") {
       lat = Number(c.latitude); lon = Number(c.longitude); exato = true;
@@ -1967,10 +1967,18 @@ async function buscarCep(cep) {
     try {
       const j = await json(`https://viacep.com.br/ws/${cep}/json/`);
       if (j.erro) throw new Error("CEP não encontrado.");
-      end = { cidade: j.localidade, uf: j.uf, bairro: j.bairro };
+      end = { cidade: j.localidade, uf: j.uf, bairro: j.bairro, rua: j.logradouro };
     } catch (e) { throw new Error(e.message === "CEP não encontrado." ? e.message : "Não foi possível consultar o CEP agora. Tente de novo."); }
   }
   let altGeo = null;
+  // sem coordenadas no CEP: procura a rua no OpenStreetMap antes de usar o centro da cidade
+  if (lat === null && end.rua) {
+    try {
+      const q = new URLSearchParams({ format: "jsonv2", limit: "1", countrycodes: "br", street: end.rua, city: end.cidade, state: UF_ESTADO[end.uf] || end.uf });
+      const r = (await json(`https://nominatim.openstreetmap.org/search?${q}`))[0];
+      if (r && Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lon))) { lat = Number(r.lat); lon = Number(r.lon); pelaRua = true; }
+    } catch (e) { /* segue para o centro da cidade */ }
+  }
   if (lat === null) {
     try {
       const g = await json(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(end.cidade)}&count=10&language=pt&countryCode=BR`);
@@ -1987,7 +1995,8 @@ async function buscarCep(cep) {
   } catch (e) { /* usa a altitude da geocodificação, se houver */ }
   if (!Number.isFinite(altitude)) throw new Error("Não consegui obter a altitude desse local.");
   const nome = [end.bairro, end.cidade && `${end.cidade} (${end.uf})`].filter(Boolean).join(", ");
-  return { nome, lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, altitude: Math.round(altitude), exato };
+  return { nome, lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, altitude: Math.round(altitude), exato,
+    aviso: exato ? "" : pelaRua ? " (posição aproximada pela rua; confira no mapa)" : " (centro da cidade; ajuste se souber o local exato)" };
 }
 
 function preencherSeletoresEstacao() {
@@ -2028,7 +2037,7 @@ async function acharCepCadastro() {
   res.className = "auth-note"; res.textContent = "Buscando…"; btn.disabled = true; localCadastro = null;
   try {
     localCadastro = await buscarCep($("c-cep").value);
-    res.textContent = `${localCadastro.nome} · altitude ${localCadastro.altitude} m` + (localCadastro.exato ? "" : " (centro da cidade)");
+    res.textContent = `${localCadastro.nome} · altitude ${localCadastro.altitude} m` + localCadastro.aviso;
   } catch (e) { res.className = "auth-note erro"; res.textContent = e.message; }
   finally { btn.disabled = false; }
 }

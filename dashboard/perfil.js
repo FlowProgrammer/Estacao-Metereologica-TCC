@@ -123,7 +123,7 @@ function renderPerfil() {
     try {
       const l = await buscarCep($("pf-cep").value);
       $("pf-lnome").value = l.nome; $("pf-lat").value = l.lat; $("pf-lon").value = l.lon; $("pf-alt").value = l.altitude;
-      pfMsg("pf-m2", `${l.nome} · altitude ${l.altitude} m` + (l.exato ? "" : " (centro da cidade). Confira e clique em Salvar local."));
+      pfMsg("pf-m2", `${l.nome} · altitude ${l.altitude} m` + l.aviso + ". Confira e clique em Salvar local.");
     } catch (e) { pfMsg("pf-m2", e.message, true); }
   });
   const aplicarLocal = () => { estado.api = null; estado.leituras = []; atualizarTextosLocal(); atualizar(); atualizarApi(); renderPerfil(); };

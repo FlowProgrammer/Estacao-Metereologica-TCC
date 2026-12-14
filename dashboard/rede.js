@@ -437,7 +437,7 @@ function abrirFormRede(id) {
     try {
       const l = await buscarCep($("rf-cep").value);
       $("rf-lat").value = l.lat; $("rf-lon").value = l.lon; $("rf-alt").value = l.altitude;
-      m.textContent = `${l.nome} · altitude ${l.altitude} m` + (l.exato ? "" : " (centro da cidade; ajuste se souber o local exato)");
+      m.textContent = `${l.nome} · altitude ${l.altitude} m` + l.aviso;
     } catch (e) { m.className = "muted-note erro"; m.textContent = e.message; }
   });
   $("rf-cancelar").addEventListener("click", fecharFormRede);
