@@ -70,3 +70,21 @@ O arquivo `firebase-rules.json`, na raiz do repositório, é o que deve ser cola
 Antes de publicar, teste no **Simulador de regras** do console (uma escrita sem login em `/estacoes/est02/leituras/1700000000` com `t`, `u`, `pe`, `p`, `ts` deve passar; um `t` de 500 deve falhar). Limite que continua: quem conhece a URL do banco ainda consegue gravar leituras *plausíveis* falsas, porque o ESP32 grava sem credencial. A correção completa é o ESP32 enviar para uma função do Vercel (`/api/ingest`) com uma chave do dispositivo, e então fechar `.write` em `/estacoes`.
 
 Se o cadastro mostrar "Sem permissão no Firebase", confira também se as regras antigas não são as do "modo de teste", que expiram depois de 30 dias (aparecem com uma condição `now < ...`).
+
+## Rede de estações (computação distribuída)
+
+Uma conta pode ter várias estações (aba **Rede**, arquivo `dashboard/rede.js`). Cada ESP32 mede e envia por conta própria; a rede junta as leituras e calcula:
+
+- **Consenso:** com 3 ou mais estações vizinhas (até 10 km), quem se afasta da mediana mais que a margem (`CONFIG.margens`) fica fora do valor final. Com 2 estações a rede só avisa que divergem.
+- **Valor no ponto de interesse:** média ponderada pelo inverso do quadrado da distância (IDW). Temperatura e ponto de orvalho são levados à altitude do ponto (6,5 °C e 2 °C por 1000 m) e a umidade é recalculada.
+- **Tolerância a falhas:** estação sem leitura há mais de 15 min sai do cálculo e a rede continua.
+- **Calibração relativa:** desvio de cada estação em relação às vizinhas nas últimas 3 h, com botão para aplicar a correção sugerida (offset salvo na conta).
+- **Chance de chuva da rede:** mesma regra da estação única, com a tendência de pressão de todas as estações.
+
+Cada estação da rede guarda em `/usuarios/{uid}/rede/{id}`: `nome`, `lat`, `lon`, `altitude` e `cal` (correção somada às leituras: `t`, `u` e `p`). A altitude e a correção da estação valem também nas telas de estação única. Para ter 3 estações sem hardware, grave o firmware (ou rode o Wokwi) com `ESTACAO_ID` diferentes (est03, est04...). Em `?demo=1` as leituras são simuladas e est04, est08... simulam um sensor descalibrado.
+
+Limites: o cálculo roda no navegador (não nos dispositivos nem no servidor); a calibração relativa só vê erro que os sensores não têm em comum; qualquer conta consegue cadastrar qualquer `estNN`, porque as leituras já são acessíveis por `/api/leituras`.
+
+## Perfil
+
+A aba **Perfil** (`dashboard/perfil.js`) edita nome, perfis de atividade, local da conta (CEP ou coordenadas), estação principal, e-mail e senha, baixa os dados da conta em JSON e exclui a conta. A função `api/auth.js` ganhou as ações `update` (e-mail e senha) e `delete`; o Firebase confere o `idToken` e o dashboard pede a senha atual antes de trocar e-mail, senha ou excluir. Se as regras do banco limitarem os campos de `/usuarios/{uid}` com `.validate`, inclua `rede`, `local` e `criadoEm`. A troca de e-mail pode exigir confirmação por e-mail, conforme a configuração do projeto no Firebase Authentication.

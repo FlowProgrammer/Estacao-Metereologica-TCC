@@ -39,10 +39,12 @@
       <small>MENU</small>
       <button class="active" data-aba="visao" data-titulo="Visão geral"><svg class="i" data-i="grid" data-size="19"></svg><span>Visão geral</span></button>
       <button data-aba="historico" data-titulo="Histórico"><svg class="i" data-i="chart" data-size="19"></svg><span>Histórico</span></button>
+      <button data-aba="rede" data-titulo="Rede de estações"><svg class="i" data-i="network" data-size="19"></svg><span>Rede</span></button>
       <button data-aba="previsao" data-titulo="Previsão"><svg class="i" data-i="calendar" data-size="19"></svg><span>Previsão</span></button>
       <button data-aba="atividades" data-titulo="Atividades"><svg class="i" data-i="check" data-size="19"></svg><span>Atividades</span><em id="nav-ativ" class="oculto">0</em></button>
       <button data-aba="agenda" data-titulo="Agenda"><svg class="i" data-i="calendar" data-size="19"></svg><span>Agenda</span></button>
       <button data-aba="regras" data-titulo="Regras"><svg class="i" data-i="sliders" data-size="19"></svg><span>Regras</span></button>
+      <button data-aba="perfil" data-titulo="Perfil"><svg class="i" data-i="user" data-size="19"></svg><span>Perfil</span></button>
     </nav>
     <div class="side-footer">
       <div class="station-status">
@@ -487,6 +489,32 @@
 
       </section>
 
+      <!-- ============================ REDE DE ESTAÇÕES ============================ -->
+      <section id="rede" class="aba page">
+        <div class="page-intro">
+          <div>
+            <span class="eyebrow">COMPUTAÇÃO DISTRIBUÍDA</span>
+            <h1>Rede de estações</h1>
+            <p>Várias estações medindo a mesma área. A rede combina as leituras, aponta o sensor que destoa e estima o clima no ponto que você escolher.</p>
+          </div>
+          <button class="primary-btn oculto" id="rede-add">Adicionar estação</button>
+        </div>
+        <div id="rede-form" class="oculto"></div>
+        <div id="rede-dados"></div>
+      </section>
+
+      <!-- ================================ PERFIL ================================ -->
+      <section id="perfil" class="aba page">
+        <div class="page-intro">
+          <div>
+            <span class="eyebrow">MINHA CONTA</span>
+            <h1>Perfil</h1>
+            <p>Veja e edite as suas informações, o local da conta e o acesso.</p>
+          </div>
+        </div>
+        <div id="perfil-conteudo" class="perfil-lista"></div>
+      </section>
+
     </main>
   </div>
 
@@ -557,5 +585,7 @@
 
 <script src="script.js"></script>
 <script src="agenda.js"></script>
+<script src="rede.js"></script>
+<script src="perfil.js"></script>
 </body>
 </html>

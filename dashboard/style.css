@@ -2044,3 +2044,48 @@ dialog.auth-dialog[open] { animation: fadeIn 0.2s; }
 
 /* aviso global: estação offline, leituras antigas */
 .aviso-antigo { padding: 10px clamp(16px, 3vw, 32px); background: #fff7e8; color: #7a5518; border-bottom: 1px solid #f4dfb8; font-size: 13px; font-weight: 600; line-height: 1.45; }
+/* ===== rede de estações e perfil ===== */
+.rede-aviso { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: #eef7f1; border: 1px solid #cfe6d7; color: #39775c; font-size: 12px; line-height: 1.5; }
+.rede-aviso.warning { background: #fff7e8; border-color: #f4dfb8; color: #9b6c27; }
+.rede-faixa { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 0 0 14px; font-size: 12px; color: #52615e; }
+.rede-faixa label { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 11px; }
+.rede-faixa select { width: auto; max-width: 320px; }
+.rede-vazio { text-align: left; }
+.rede-vazio h2 { font: 700 17px Manrope, "DM Sans", system-ui, sans-serif; margin-bottom: 6px; }
+.rede-vazio p { color: #6d7b78; font-size: 12px; line-height: 1.55; margin-bottom: 14px; max-width: 640px; }
+.rede-rapidas { display: flex; flex-wrap: wrap; gap: 8px; }
+.rede-metricas { margin-bottom: 14px; }
+.rede-metricas .metric-card > strong small { font-size: 13px; }
+.rede-mapa, .validacao, .rede-form, .rede-como { margin-bottom: 18px; }
+.rede-svg { width: 100%; height: auto; max-height: 340px; margin-top: 10px; background: #f7faf9; border: 1px solid var(--line); border-radius: 12px; }
+.rede-legenda { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 11px; color: #6d7b78; }
+.rede-legenda i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.rede-acoes { white-space: nowrap; text-align: right; }
+.rede-acoes .btn-sm + .btn-sm { margin-left: 6px; }
+.val-selo.mudo { color: #6d7b78; background: #eef1f0; }
+.rede-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 14px; margin-top: 14px; }
+.rede-grid label, .perfil-campo { display: block; font-size: 11px; font-weight: 700; color: #43524f; }
+.rede-grid label .field-input, .perfil-campo .field-input { margin-top: 6px; font-weight: 400; }
+.rede-inline { display: flex; gap: 8px; margin-top: 6px; }
+.rede-inline .field-input { margin-top: 0 !important; }
+.rede-botoes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; align-items: center; }
+.rede-botoes select.field-input { width: auto; min-width: 240px; max-width: 100%; }
+.rede-como { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px 20px; font-size: 12px; color: #52615e; }
+.rede-como summary { cursor: pointer; font-weight: 700; color: var(--ink); }
+.rede-como ol { margin: 10px 0 0 18px; padding: 0; list-style: decimal; line-height: 1.6; }
+.perfil-lista { display: grid; gap: 16px; max-width: 880px; }
+.perfil-topo { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; align-items: center; }
+.perfil-topo h2 { font: 700 19px Manrope, "DM Sans", system-ui, sans-serif; }
+.perfil-topo p { color: #6d7b78; font-size: 12px; margin-top: 2px; }
+.perfil-avatar { grid-row: span 2; width: 52px; height: 52px; border-radius: 50%; background: var(--green-soft); color: var(--green-dark); display: grid; place-items: center; font: 700 20px Manrope, system-ui, sans-serif; }
+.perfil-contagem { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.perfil-contagem dt { font-size: 10px; color: #8a9693; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; }
+.perfil-contagem dd { margin: 3px 0 0; font: 700 17px Manrope, system-ui, sans-serif; }
+.perfil-bloco .perfil-campo { margin-top: 14px; }
+.perfil-atual { margin-top: 12px; font-size: 12px; color: #52615e; }
+.perfil-excluir { margin-top: 18px; padding-top: 16px; border-top: 1px dashed #e5c9c3; }
+.perfil-excluir p { color: #6d7b78; font-size: 12px; line-height: 1.5; margin-top: 4px; }
+.btn-sm.perigo { color: #ae5547; border-color: #ecc9c2; }
+.btn-sm.perigo:hover { background: #f9e7e3; border-color: #d99f94; }
+@media (max-width: 720px) { .rede-acoes { white-space: normal; text-align: left; } .rede-faixa select { max-width: 100%; } }
+#rede .val-tabela td:first-child { min-width: 170px; }

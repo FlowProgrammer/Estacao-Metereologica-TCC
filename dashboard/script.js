@@ -56,7 +56,8 @@ const ICONES = {
   logout: '<path d="M10 17l5-5-5-5M15 12H3"/><path d="M14 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5"/>',
   chevron: '<path d="m9 18 6-6-6-6"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
-  alert: '<path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17h.01"/>'
+  alert: '<path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17h.01"/>',
+  network: '<circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5v4M12 11.5 6.5 17M12 11.5l5.5 5.5"/>'
 };
 function icone(nome, tam = 20, classe = "") {
   return `<svg class="i ${classe}" width="${tam}" height="${tam}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome] || ""}</svg>`;
@@ -265,11 +266,24 @@ const estado = { estacao: null, localVisitante: null, leituras: [], api: null, c
    Local: o da conta (CEP informado no cadastro) ou o padrão do CONFIG. Altitude, latitude e
    longitude vêm daqui: a pressão ao nível do mar é recalculada no dashboard a partir da pressão
    medida (campo "pe"), então trocar a altitude não exige regravar o firmware. */
-const estacaoValida = id => !!(id && CONFIG.estacoes[id]);
+/* Estações que a pessoa pode acompanhar: as do CONFIG mais as que a conta cadastrou na sua rede
+   (conta.rede[id] = { nome, lat, lon, altitude, cal }). Dados da conta têm prioridade. */
+function estacoesDisponiveis() {
+  const out = {};
+  Object.entries(CONFIG.estacoes).forEach(([id, e]) => { out[id] = { ...e }; });
+  const rede = (estado.conta && estado.conta.rede) || {};
+  Object.entries(rede).forEach(([id, e]) => { out[id] = { ...(out[id] || {}), ...e }; });
+  return out;
+}
+const estacaoInfo = id => estacoesDisponiveis()[id] || {};
+const estacaoValida = id => !!(id && estacoesDisponiveis()[id]);
+/* Altitude e correção de calibração (offset) próprias da estação; sem isso valem as da conta */
+const altitudeDe = id => { const a = Number(estacaoInfo(id).altitude); return estacaoInfo(id).altitude != null && Number.isFinite(a) ? a : Number(localAtivo().altitude); };
+const calDe = id => ({ t: 0, u: 0, p: 0, ...(estacaoInfo(id).cal || {}) });
 const idEstacao = () => estacaoValida(estado.estacao) ? estado.estacao : CONFIG.estacao;
 const localPadrao = () => ({ nome: CONFIG.localNome, lat: CONFIG.lat, lon: CONFIG.lon, altitude: CONFIG.altitude });
 const localAtivo = () => (estado.conta && estado.conta.local) || localPadrao();
-const nomeEstacao = () => (CONFIG.estacoes[idEstacao()] || {}).nome || idEstacao();
+const nomeEstacao = () => estacaoInfo(idEstacao()).nome || idEstacao();
 const pressaoNivelMar = (pe, alt) => pe / Math.pow(1 - alt / 44330, 5.255);
 
 function gerarDemo() {
@@ -305,6 +319,20 @@ function motivoInvalida(l) {
   return `umidade ${l.u.toFixed(0)} %, fora de 0 a 100`;
 }
 
+/* Leituras brutas do Firebase -> leituras prontas. Cada estação usa a própria altitude (pressão ao nível do mar)
+   e a própria correção de calibração (offset em t, u e p). Devolve todas e só as fisicamente possíveis. */
+function converterLeituras(obj, id) {
+  const alt = altitudeDe(id), cal = calDe(id);
+  const todas = Object.entries(obj || {})
+    // rx: hora em que o Firebase recebeu a leitura (confiável); sem ele, vale a hora do ESP32
+    .map(([k, v]) => ({ ts: typeof v.rx === "number" ? v.rx / 1000 : Number(v.ts ?? k), t: Number(v.t), u: Number(v.u), pe: Number(v.pe), p: Number(v.p) }))
+    .map(l => (cal.t || cal.u || cal.p) ? { ...l, t: l.t + cal.t, u: clip(l.u + cal.u, 0, 100), pe: l.pe + cal.p, p: l.p + cal.p } : l)
+    .map(l => (isFinite(alt) && isFinite(l.pe) && l.pe > 0 ? { ...l, p: pressaoNivelMar(l.pe, alt) } : l))
+    .filter(l => isFinite(l.ts) && isFinite(l.p) && isFinite(l.t) && isFinite(l.u))
+    .sort((a, b) => a.ts - b.ts);
+  return { todas, validas: todas.filter(leituraValida) };
+}
+
 async function buscarLeituras() {
   if (emDemo()) { estado.descartadas = 0; estado.ignoradaRecente = null; return gerarDemo(); }
   const r = await fetch(`${CONFIG.api}/leituras?est=${encodeURIComponent(idEstacao())}&limite=${CONFIG.limiteLeituras}`);
@@ -313,14 +341,7 @@ async function buscarLeituras() {
   estado.desvioRelogio = isFinite(dataServidor) && Math.abs(dataServidor - Date.now()) > 60000 ? dataServidor - Date.now() : 0;   // só corrige desvio grande (o cabeçalho tem precisão de 1 s)
   const obj = await r.json();
   if (!obj) { estado.descartadas = 0; estado.ignoradaRecente = null; return []; }
-  const alt = Number(localAtivo().altitude);
-  const todas = Object.entries(obj)
-    // rx: hora em que o Firebase recebeu a leitura (confiável); sem ele, vale a hora do ESP32
-    .map(([k, v]) => ({ ts: typeof v.rx === "number" ? v.rx / 1000 : Number(v.ts ?? k), t: Number(v.t), u: Number(v.u), pe: Number(v.pe), p: Number(v.p) }))
-    .map(l => (isFinite(alt) && isFinite(l.pe) && l.pe > 0 ? { ...l, p: pressaoNivelMar(l.pe, alt) } : l))   // usa a altitude do local ativo
-    .filter(l => isFinite(l.ts) && isFinite(l.p) && isFinite(l.t) && isFinite(l.u))
-    .sort((a, b) => a.ts - b.ts);
-  const validas = todas.filter(leituraValida);
+  const { todas, validas } = converterLeituras(obj, idEstacao());
   estado.descartadas = todas.length - validas.length;
   // a leitura mais nova chegou, mas foi ignorada (valor impossível)? Guarda o motivo para o status explicar por que parece offline
   const nova = todas[todas.length - 1], novaValida = validas[validas.length - 1];
@@ -1373,13 +1394,31 @@ function normalizarLocal(l) {
   if (!(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180) || !Number.isFinite(altitude)) return null;
   return { nome: String(l.nome || "Local da estação"), lat, lon, altitude };
 }
+/* Rede de estações da conta: { est03: { nome, lat, lon, altitude, cal: { t, u, p } } }. Localização é opcional. */
+function normalizarRede(r) {
+  const out = {};
+  if (!r || typeof r !== "object") return out;
+  const num = v => (v === "" || v === null || v === undefined) ? NaN : Number(v);
+  for (const [id, e] of Object.entries(r)) {
+    if (!/^est\d{2}$/.test(id) || !e || typeof e !== "object") continue;
+    const item = { nome: String(e.nome || id).slice(0, 40), cal: {} };
+    const lat = num(e.lat), lon = num(e.lon), alt = num(e.altitude);
+    if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) { item.lat = lat; item.lon = lon; }
+    if (Number.isFinite(alt)) item.altitude = alt;
+    [["t", 15], ["u", 30], ["p", 10]].forEach(([k, lim]) => { const v = num(e.cal && e.cal[k]); item.cal[k] = Number.isFinite(v) ? clip(v, -lim, lim) : 0; });
+    out[id] = item;
+  }
+  return out;
+}
 function normalizarConta(c) {
   const perfis = lista(c.perfis).filter(p => PERFIS[p]);
+  const rede = normalizarRede(c.rede);
   return {
+    rede, criadoEm: Number(c.criadoEm) || null,
     uid: c.uid || "", email: c.email || "", nome: String(c.nome || ""),
     papel: c.papel === "especialista" ? "especialista" : "usuario",
     perfis: perfis.length ? perfis : ["escola"], regras: normalizarRegras(c.regras),
-    estacao: estacaoValida(c.estacao) ? c.estacao : null, local: normalizarLocal(c.local)
+    estacao: (c.estacao && (CONFIG.estacoes[c.estacao] || rede[c.estacao])) ? c.estacao : null, local: normalizarLocal(c.local)
   };
 }
 
@@ -1413,6 +1452,7 @@ function traduzErroAuth(cod) {
     return "E-mail ou senha incorretos.";
   if (cod.startsWith("OPERATION_NOT_ALLOWED")) return "O login por e-mail e senha não está ativado no Firebase.";
   if (cod.startsWith("TOO_MANY_ATTEMPTS")) return "Muitas tentativas. Tente de novo em alguns minutos.";
+  if (cod.startsWith("CREDENTIAL_TOO_OLD") || cod.startsWith("TOKEN_EXPIRED") || cod.startsWith("INVALID_ID_TOKEN")) return "Sessão antiga. Entre de novo e repita.";
   return cod || "Erro de autenticação.";
 }
 async function idCall(acao, corpo) {
@@ -1494,7 +1534,7 @@ async function contaCriar({ nome, email, senha, papel, perfis, estacao, local, a
   estacao = estacaoValida(estacao) ? estacao : CONFIG.estacao;
   local = normalizarLocal(local);   // só nome, coordenadas e altitude; CEP e rua não são guardados (RNF16)
   if (modoLocal()) {
-    const c = { uid: "local", email: "", nome: nome.trim(), papel, perfis, regras, estacao, local };
+    const c = { uid: "local", email: "", nome: nome.trim(), papel, perfis, regras, estacao, local, criadoEm: Date.now() };
     localStorage.setItem("conta_local", JSON.stringify(c));
     localStorage.setItem("conta_local_ativa", "1");
     estado.conta = normalizarConta(c);
@@ -1563,6 +1603,7 @@ const CHAVES_DO_NAVEGADOR = ["sessao", "cadastro_pendente", "estacao", "tg_token
 function limparDadosDoNavegador() {
   CHAVES_DO_NAVEGADOR.forEach(k => { try { localStorage.removeItem(k); } catch (e) { /* sem acesso: tudo bem */ } });
   estado.estacao = CONFIG.estacao; estado.leituras = [];
+  preencherSeletoresEstacao();
   if ($("tg-token")) { $("tg-token").value = ""; $("tg-chat").value = ""; $("tg-auto").checked = false; }
   if ($("agenda-tg-auto")) $("agenda-tg-auto").checked = false;
   if (window.Agenda && window.Agenda.limparTela) window.Agenda.limparTela();
@@ -1661,6 +1702,8 @@ function textoFaixaConta() {
 }
 function renderConta() {
   const c = estado.conta;
+  const sig = c ? "u:" + c.uid : "visitante";
+  if (sig !== estado.contaSig) { estado.contaSig = sig; if (typeof window !== "undefined") window.dispatchEvent(new Event("contamudou")); }
   $("btn-conta").classList.toggle("oculto", !!c);
   $("btn-sair").classList.toggle("oculto", !c);
   const perfilTxt = c ? c.perfis.map(p => p === "agricola" ? "Agrícola" : "Escolar").join(" e ") : "";
@@ -1950,7 +1993,7 @@ async function buscarCep(cep) {
 function preencherSeletoresEstacao() {
   document.querySelectorAll("select[data-estacoes]").forEach(sel => {
     sel.innerHTML = "";
-    Object.entries(CONFIG.estacoes).forEach(([id, e]) => sel.appendChild(el("option", { value: id, textContent: e.nome })));
+    Object.entries(estacoesDisponiveis()).forEach(([id, e]) => sel.appendChild(el("option", { value: id, textContent: e.nome })));
     sel.value = idEstacao();
   });
 }
@@ -1967,6 +2010,7 @@ function iniciarEstacao() {
 }
 function aplicarEstacaoDaConta() {            // ao entrar, vale a estação salva na conta
   if (estado.conta && estado.conta.estacao) estado.estacao = estado.conta.estacao;
+  preencherSeletoresEstacao();                 // as estações da rede da conta entram na lista
   atualizarTextosLocal();
 }
 async function escolherEstacao(id) {
@@ -2073,7 +2117,7 @@ async function enviarModal() {
 function ligarConta() {
   const dlg = $("dlg-conta");
   $("btn-conta").addEventListener("click", () => abrirModal("entrar"));
-  $("btn-conta-lado").addEventListener("click", () => { if (!estado.conta) abrirModal("entrar"); else irParaAba("regras"); });
+  $("btn-conta-lado").addEventListener("click", () => { if (!estado.conta) abrirModal("entrar"); else irParaAba("perfil"); });
   $("btn-sair").addEventListener("click", () => {
     contaSair(); limparDadosDoNavegador();
     Object.keys(graficos).forEach(k => { try { graficos[k].destroy(); } catch (e) { /* ignora */ } delete graficos[k]; });
@@ -2118,6 +2162,8 @@ function irParaAba(id) {
   document.querySelectorAll(".aba").forEach(x => x.classList.toggle("ativa", x.id === id));
   texto("crumb", b.dataset.titulo);
   if (id === "regras") renderRegras();
+  if (id === "rede" && typeof abrirRede === "function") abrirRede();       // rede.js
+  if (id === "perfil" && typeof renderPerfil === "function") renderPerfil(); // perfil.js
   if (id === "atividades") {                    // abriu a aba: o que era novo vira "visto" e brilha por um instante
     const novas = atividadesNovas();
     estado.vistoNiveis = { ...estado.niveisAtuais };
@@ -2214,5 +2260,5 @@ if (typeof document !== "undefined") {
   document.addEventListener("DOMContentLoaded", iniciar);
 }
 if (typeof module !== "undefined") {
-  module.exports = { sessoesDe, construirEixo, serie, buscarCep, normalizarLocal, pressaoNivelMar, idEstacao, localAtivo, inicioUltimaSessao, comQuebras, reduzir, pontoIsolado, leituraValida, buscarLeituras, CONFIG, atividadesAtivas, contaCriar, contaEntrar, contaSair, contaContinuarLocal, restaurarConta, salvarAtividade, removerAtividade, restaurarRecomendada, adicionarRecomendada, criarAtividade, limparDadosDoNavegador, normalizarConta, renderRegras, renderConta, textoFaixaConta, traduzErroAuth, limitesY, rotuloX, renderTudo, estado, enviarTelegram, verificarMudancas, mensagemAviso, derivados, pontoOrvalho, indiceCalor, tendencia, anomalia, estimarChuva, avaliarAtividade, ATIVIDADES_PADRAO };
+  module.exports = { converterLeituras, normalizarRede, estacoesDisponiveis, sessoesDe, construirEixo, serie, buscarCep, normalizarLocal, pressaoNivelMar, idEstacao, localAtivo, inicioUltimaSessao, comQuebras, reduzir, pontoIsolado, leituraValida, buscarLeituras, CONFIG, atividadesAtivas, contaCriar, contaEntrar, contaSair, contaContinuarLocal, restaurarConta, salvarAtividade, removerAtividade, restaurarRecomendada, adicionarRecomendada, criarAtividade, limparDadosDoNavegador, normalizarConta, renderRegras, renderConta, textoFaixaConta, traduzErroAuth, limitesY, rotuloX, renderTudo, estado, enviarTelegram, verificarMudancas, mensagemAviso, derivados, pontoOrvalho, indiceCalor, tendencia, anomalia, estimarChuva, avaliarAtividade, ATIVIDADES_PADRAO };
 }
