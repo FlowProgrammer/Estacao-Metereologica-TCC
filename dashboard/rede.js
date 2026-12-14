@@ -337,11 +337,15 @@ function montarMapaRede(fus, ponto) {
   }
   m.itens = itens; m.ponto = ponto;
   m.mapa.invalidateSize();
+  // com a aba escondida o mapa mede 0 x 0 e o zoom sairia errado: enquadra quando ele aparecer
+  if (!m.el.clientWidth || !m.el.clientHeight) return;
   const assinatura = JSON.stringify([ponto.lat, ponto.lon, itens.map(i => [i.id, i.lat, i.lon])]);
   if (assinatura !== m.assinatura) {
     m.assinatura = assinatura;
     const limites = L.latLngBounds(itens.map(i => [i.lat, i.lon]).concat([[ponto.lat, ponto.lon]]));
-    m.mapa.fitBounds(limites, { padding: [110, 90], maxZoom: 16, animate: false });
+    // zoom máximo 15: mostra o bairro e os arredores, mesmo com todas as estações no mesmo ponto
+    const zoom = Math.min(15, m.mapa.getBoundsZoom(limites, false, L.point(220, 180)));
+    m.mapa.setView(limites.getCenter(), zoom, { animate: false });
   }
   desenharMapaRede();
 }
