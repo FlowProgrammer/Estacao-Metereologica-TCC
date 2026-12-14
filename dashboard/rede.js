@@ -233,6 +233,8 @@ function renderRede() {
 
   if (emDemo()) h += `<p class="rede-aviso">Modo demonstração: as leituras são simuladas no navegador e as estações est04, est08… simulam um sensor descalibrado para mostrar a detecção.</p>`;
   if (misturaSim) h += `<p class="rede-aviso warning">A rede mistura estação simulada (Wokwi) com estação real. O consenso entre elas não tem sentido físico; use a simulada só para testes.</p>`;
+  const locais = lista.map(e => Number.isFinite(e.lat) ? `${e.lat.toFixed(4)},${e.lon.toFixed(4)}` : "conta");
+  if (new Set(locais).size < locais.length) h += `<p class="rede-aviso">Há estações no mesmo ponto (ou sem local próprio). Para separá-las no mapa, use Editar e informe a latitude e a longitude de cada uma.</p>`;
   const quando = estadoRede.ultima ? `atualizado às ${hhmm(estadoRede.ultima)}` : "buscando leituras…";
   h += `<div class="rede-faixa"><span><b>${fus.ativas} de ${fus.total}</b> ${fus.total === 1 ? "estação ativa" : "estações ativas"} · ${quando}</span>
     <label>Ponto de interesse <select id="rede-ponto" class="field-input"><option value="conta">Local da conta (${escHtml(localAtivo().nome)})</option>${lista.filter(e => Number.isFinite(e.lat)).map(e => `<option value="${e.id}"${estadoRede.pontoId === e.id ? " selected" : ""}>Estação ${escHtml(e.nome)}</option>`).join("")}</select></label></div>`;
@@ -252,7 +254,7 @@ function renderRede() {
     <p class="muted-note" style="margin:-4px 0 14px">Valores no ponto <b>${escHtml(ponto.nome)}</b> (${_f(ponto.alt, 0)} m): temperatura e umidade das estações em altitudes diferentes são levadas à do ponto. Estações mais perto pesam mais.</p>`;
   }
 
-  h += `<section class="panel rede-mapa"><div class="panel-heading"><div><h2>Mapa da rede</h2><p>Posição relativa das estações; a espessura da linha mostra o peso de cada uma no ponto de interesse.</p></div></div>${mapaRedeSvg(fus, ponto)}</section>`;
+  h += `<section class="panel rede-mapa"><div class="panel-heading"><div><h2>Mapa da rede</h2><p>Leituras de cada estação na região. A linha liga o cartão ao local cadastrado e é mais grossa quanto maior o peso da estação.</p></div></div><div id="rede-mapa-slot"></div><div class="rede-legenda"><span><i style="background:#377c70"></i>em consenso</span><span><i style="background:#c98a2b"></i>diverge</span><span><i style="background:#c76d5d"></i>fora do padrão</span><span><i style="background:#9aa6a3"></i>offline</span><span>◇ ponto de interesse</span></div></section>`;
 
   const selo = i => {
     if (!i.ult) return `<span class="val-selo mudo">Sem leituras</span>`;
@@ -297,6 +299,7 @@ function renderRede() {
     <li><b>Valor final:</b> média ponderada pelo inverso do quadrado da distância ao ponto (interpolação IDW).</li>
     <li><b>Chuva:</b> mesma regra da estação única, mas com a tendência de pressão da rede e o consenso de umidade e ponto de orvalho.</li></ol></details>`;
   alvo.innerHTML = h;
+  montarMapaRede(fus, ponto);
 
   const ps = $("rede-ponto");
   if (ps) ps.addEventListener("change", e => { estadoRede.pontoId = e.target.value; renderRede(); });
@@ -306,38 +309,79 @@ function renderRede() {
   alvo.querySelectorAll("[data-sugerir]").forEach(b => b.addEventListener("click", () => aplicarSugestao(b.dataset.sugerir, vies[b.dataset.sugerir])));
 }
 
-function mapaRedeSvg(fus, ponto) {
-  const pts = fus.itens.filter(i => Number.isFinite(i.lat)).map(i => ({ ...i }));
-  if (pts.length < 1 || !Number.isFinite(ponto.lat)) return `<p class="muted-note">Informe a localização das estações (CEP ou coordenadas) para ver o mapa.</p>`;
-  const lat0 = ponto.lat, lon0 = ponto.lon, k = Math.cos(lat0 * Math.PI / 180);
-  const xy = o => ({ x: (o.lon - lon0) * k * 111.32, y: -(o.lat - lat0) * 110.57 });   // km, norte para cima
-  const todos = pts.map(xy).concat([{ x: 0, y: 0 }]);
-  const xs = todos.map(o => o.x), ys = todos.map(o => o.y);
-  const W = 640, H = 300, pad = 62;
-  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 0.2);
-  const esc = (W - 2 * pad) / span > (H - 2 * pad) / span ? (H - 2 * pad) / span : (W - 2 * pad) / span;
-  const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
-  const P = o => ({ x: W / 2 + (o.x - cx) * esc, y: H / 2 + (o.y - cy) * esc });
-  const pp = P({ x: 0, y: 0 });
-  const nice = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50].find(n => n * esc >= 50) || 100;
-  let svg = `<svg class="rede-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Mapa esquemático das estações da rede">`;
-  pts.forEach(i => {
-    const q = P(xy(i)), sw = i.ativa ? 1 + 7 * i.peso : 1;
-    svg += `<line x1="${pp.x}" y1="${pp.y}" x2="${q.x}" y2="${q.y}" stroke="#9cc3b9" stroke-width="${sw.toFixed(1)}" stroke-linecap="round" opacity="${i.ativa ? 0.65 : 0.25}"/>`;
+/* Mapa da região (Leaflet + OpenStreetMap). O elemento é criado uma vez e reaproveitado a cada
+   atualização, para o zoom e a posição escolhidos pela pessoa não se perderem. */
+const mapaRedeEstado = { el: null, mapa: null, camada: null, assinatura: "", itens: [], ponto: null };
+
+function montarMapaRede(fus, ponto) {
+  const slot = $("rede-mapa-slot");
+  if (!slot) return;
+  const itens = fus.itens.filter(i => Number.isFinite(i.lat) && Number.isFinite(i.lon))
+    .concat(fus.itens.filter(i => !Number.isFinite(i.lat) || !Number.isFinite(i.lon)).map(i => ({ ...i, lat: ponto.lat, lon: ponto.lon, semLocal: true })));
+  if (typeof L === "undefined" || !Number.isFinite(ponto.lat) || !Number.isFinite(ponto.lon)) {
+    slot.innerHTML = `<p class="muted-note">Não foi possível mostrar o mapa. Confira a internet e o local da conta.</p>`;
+    return;
+  }
+  const m = mapaRedeEstado;
+  if (!m.el) {
+    m.el = document.createElement("div");
+    m.el.className = "rede-leaflet";
+  }
+  slot.appendChild(m.el);
+  if (!m.mapa) {
+    m.mapa = L.map(m.el, { scrollWheelZoom: false });
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(m.mapa);
+    L.control.scale({ imperial: false }).addTo(m.mapa);
+    m.camada = L.layerGroup().addTo(m.mapa);
+    m.mapa.on("zoomend resize", desenharMapaRede);
+  }
+  m.itens = itens; m.ponto = ponto;
+  m.mapa.invalidateSize();
+  const assinatura = JSON.stringify([ponto.lat, ponto.lon, itens.map(i => [i.id, i.lat, i.lon])]);
+  if (assinatura !== m.assinatura) {
+    m.assinatura = assinatura;
+    const limites = L.latLngBounds(itens.map(i => [i.lat, i.lon]).concat([[ponto.lat, ponto.lon]]));
+    m.mapa.fitBounds(limites, { padding: [110, 90], maxZoom: 16, animate: false });
+  }
+  desenharMapaRede();
+}
+
+/* Cartões que ficariam um em cima do outro são agrupados e abertos em duas colunas em volta
+   do local, cada um ligado por uma linha à posição verdadeira da estação. */
+function desenharMapaRede() {
+  const { mapa, camada, itens, ponto } = mapaRedeEstado;
+  if (!mapa || !ponto || !mapa._loaded) return;
+  camada.clearLayers();
+  const estreito = mapa.getSize().x < 500, w = estreito ? 140 : 164, hc = 74;
+  const grupos = [];
+  itens.forEach(i => {
+    const q = mapa.latLngToLayerPoint([i.lat, i.lon]);
+    let novoGrupo = [{ i, q }];
+    for (let g = grupos.length - 1; g >= 0; g--)
+      if (grupos[g].some(o => Math.abs(o.q.x - q.x) < w + 40 && Math.abs(o.q.y - q.y) < hc + 30)) novoGrupo = novoGrupo.concat(grupos.splice(g, 1)[0]);
+    grupos.push(novoGrupo);
   });
-  pts.forEach(i => {
-    const q = P(xy(i)), fora = REDE_VARS.some(v => i.flag[v]), div = REDE_VARS.some(v => i.amb[v]);
-    const cor = !i.ativa ? "#9aa6a3" : fora ? "#c76d5d" : div ? "#c98a2b" : "#377c70";
-    const dx = q.x > W - 110 ? -12 : 12, anc = dx < 0 ? "end" : "start";
-    svg += `<circle cx="${q.x}" cy="${q.y}" r="9" fill="${cor}" stroke="#fff" stroke-width="3"/>
-      <text x="${q.x + dx}" y="${q.y - 2}" text-anchor="${anc}" font-size="12" font-weight="700" fill="#182724">${escHtml(i.nome)}</text>
-      <text x="${q.x + dx}" y="${q.y + 13}" text-anchor="${anc}" font-size="11" fill="#6d7b78">${i.ativa && i.bruto ? `${_f(i.bruto.t)} °C · ${_f(i.bruto.u, 0)} %` : "offline"}</text>`;
+  L.marker([ponto.lat, ponto.lon], { icon: L.divIcon({ className: "rede-alvo", iconSize: [14, 14] }), title: `Ponto de interesse: ${ponto.nome}` }).addTo(camada);
+  grupos.forEach(g => {
+    g.sort((a, b) => a.i.id.localeCompare(b.i.id));
+    const cx = g.reduce((s, o) => s + o.q.x, 0) / g.length, cy = g.reduce((s, o) => s + o.q.y, 0) / g.length;
+    const linhas = Math.ceil(g.length / 2), dx = w / 2 + 14;
+    g.forEach((o, k) => {
+      const i = o.i, x = g.length === 1 ? o.q.x : cx + (k % 2 ? dx : -dx);
+      const y = g.length === 1 ? o.q.y - hc : cy + (Math.floor(k / 2) - (linhas - 1) / 2) * (hc + 22);
+      const cor = !i.ativa ? "#9aa6a3" : REDE_VARS.some(v => i.flag[v]) ? "#c76d5d" : REDE_VARS.some(v => i.amb[v]) ? "#c98a2b" : "#377c70";
+      const origem = mapa.layerPointToLatLng(o.q), destino = mapa.layerPointToLatLng([x, y]);
+      L.polyline([origem, destino], { color: cor, weight: i.ativa ? 2 + 4 * i.peso : 2, interactive: false }).addTo(camada);
+      L.circleMarker(origem, { radius: 5, color: "#fff", weight: 2, fillColor: cor, fillOpacity: 1 }).addTo(camada);
+      const valores = i.ativa && i.bruto
+        ? `<strong>${_f(i.bruto.t)} °C · ${_f(i.bruto.u, 0)} %</strong><span>${_f(i.bruto.p)} hPa</span>`
+        : `<strong>offline</strong>`;
+      L.marker(destino, {
+        icon: L.divIcon({ className: "rede-cartao", iconSize: [w, hc], html: `<div style="border-left-color:${cor}"><b>${escHtml(i.nome)}</b>${valores}</div>` }),
+        title: `${i.nome} (${i.id})${i.semLocal ? ": sem local próprio" : ""}`
+      }).addTo(camada);
+    });
   });
-  svg += `<path d="M${pp.x} ${pp.y - 11} l10 11 l-10 11 l-10 -11 z" fill="#fff" stroke="#182724" stroke-width="2"/><text x="${pp.x}" y="${pp.y + 30}" text-anchor="middle" font-size="10" font-weight="700" fill="#182724">ponto de interesse</text>`;
-  svg += `<line x1="16" y1="${H - 16}" x2="${16 + nice * esc}" y2="${H - 16}" stroke="#6d7b78" stroke-width="2"/><text x="16" y="${H - 22}" font-size="10" fill="#6d7b78">${nice < 1 ? nice * 1000 + " m" : nice + " km"}</text>`;
-  svg += `<text x="${W - 14}" y="22" text-anchor="end" font-size="10" fill="#6d7b78">N ↑</text></svg>`;
-  svg += `<div class="rede-legenda"><span><i style="background:#377c70"></i>em consenso</span><span><i style="background:#c98a2b"></i>diverge</span><span><i style="background:#c76d5d"></i>fora do padrão</span><span><i style="background:#9aa6a3"></i>offline</span></div>`;
-  return svg;
 }
 
 /* ---------------------------- cadastro e edição ---------------------------- */
