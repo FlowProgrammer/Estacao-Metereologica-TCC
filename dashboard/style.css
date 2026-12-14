@@ -2057,11 +2057,7 @@ dialog.auth-dialog[open] { animation: fadeIn 0.2s; }
 .rede-metricas { margin-bottom: 14px; }
 .rede-metricas .metric-card > strong small { font-size: 13px; }
 .rede-mapa, .validacao, .rede-form, .rede-como { margin-bottom: 18px; }
-.rede-leaflet { height: 440px; margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; isolation: isolate; }
-.rede-cartao div { box-sizing: border-box; height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 6px 10px; background: #fff; border-left: 5px solid; border-radius: 8px; box-shadow: 0 3px 12px rgba(24,39,36,.22); color: #182724; line-height: 1.35; }
-.rede-cartao b, .rede-cartao span { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rede-cartao strong { font-size: 15px; white-space: nowrap; }
-.rede-cartao span { color: #6d7b78; }
+.rede-leaflet { height: 560px; margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; isolation: isolate; }
 .rede-alvo { background: #fff; border: 2px solid #182724; transform-origin: center; rotate: 45deg; }
 .rede-legenda { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 11px; color: #6d7b78; }
 .rede-legenda i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
@@ -2102,3 +2098,11 @@ dialog.auth-dialog[open] { animation: fadeIn 0.2s; }
 .rede-passo p { margin: 4px 0 8px; font-size: 12px; color: #6d7b78; }
 .rede-passo .rede-inline { display: flex; gap: 8px; }
 .rede-passo input { flex: 1; min-width: 0; }
+
+.rede-leaflet .leaflet-tile { filter: saturate(.35) brightness(1.04); }
+.rede-pino span { box-sizing: border-box; display: grid; place-items: center; width: 40px; height: 40px; border: 4px solid #fff; border-radius: 50%; box-shadow: 0 4px 14px rgba(24,39,36,.28); }
+.rede-pino small { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 112px; padding: 4px 8px; background: #fff; border-radius: 8px; box-shadow: 0 2px 8px rgba(24,39,36,.18); color: #182724; font-size: 11px; text-align: center; }
+.rede-pino small b { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rede-filtros { display: flex; gap: 6px; justify-content: flex-end; }
+.rede-filtros button { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 12px; cursor: pointer; }
+.rede-filtros button.ativo { background: #377c70; border-color: #377c70; color: #fff; }

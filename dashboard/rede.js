@@ -254,7 +254,7 @@ function renderRede() {
     <p class="muted-note" style="margin:-4px 0 14px">Valores no ponto <b>${escHtml(ponto.nome)}</b> (${_f(ponto.alt, 0)} m): temperatura e umidade das estações em altitudes diferentes são levadas à do ponto. Estações mais perto pesam mais.</p>`;
   }
 
-  h += `<section class="panel rede-mapa"><div class="panel-heading"><div><h2>Mapa da rede</h2><p>Leituras de cada estação na região. A linha liga o cartão ao local cadastrado e é mais grossa quanto maior o peso da estação.</p></div></div><div id="rede-mapa-slot"></div><div class="rede-legenda"><span><i style="background:#377c70"></i>em consenso</span><span><i style="background:#c98a2b"></i>diverge</span><span><i style="background:#c76d5d"></i>fora do padrão</span><span><i style="background:#9aa6a3"></i>offline</span><span>◇ ponto de interesse</span></div></section>`;
+  h += `<section class="panel rede-mapa"><div class="panel-heading"><div><h2>Mapa da rede</h2><p>A mancha marca a região de cada estação (tamanho ilustrativo). Passe o cursor sobre um pino para ver todos os valores.</p></div></div><div class="rede-filtros"><button type="button" data-filtro="todas">Todas</button><button type="button" data-filtro="ok">Operando</button><button type="button" data-filtro="atencao">Em atenção</button></div><div id="rede-mapa-slot"></div><div class="rede-legenda"><span><i style="background:#3d8a78"></i>operando normalmente</span><span><i style="background:#d69442"></i>em atenção (diverge)</span><span><i style="background:#c9695a"></i>alerta (fora do padrão)</span><span><i style="background:#9aa6a3"></i>offline</span><span>◇ ponto de interesse</span></div></section>`;
 
   const selo = i => {
     if (!i.ult) return `<span class="val-selo mudo">Sem leituras</span>`;
@@ -311,7 +311,7 @@ function renderRede() {
 
 /* Mapa da região (Leaflet + OpenStreetMap). O elemento é criado uma vez e reaproveitado a cada
    atualização, para o zoom e a posição escolhidos pela pessoa não se perderem. */
-const mapaRedeEstado = { el: null, mapa: null, camada: null, assinatura: "", itens: [], ponto: null };
+const mapaRedeEstado = { el: null, mapa: null, camada: null, assinatura: "", itens: [], ponto: null, filtro: "todas" };
 
 function montarMapaRede(fus, ponto) {
   const slot = $("rede-mapa-slot");
@@ -328,10 +328,13 @@ function montarMapaRede(fus, ponto) {
     m.el.className = "rede-leaflet";
   }
   slot.appendChild(m.el);
+  document.querySelectorAll("[data-filtro]").forEach(b => b.addEventListener("click", () => { m.filtro = b.dataset.filtro; desenharMapaRede(); }));
   if (!m.mapa) {
     m.mapa = L.map(m.el, { scrollWheelZoom: false });
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(m.mapa);
     L.control.scale({ imperial: false }).addTo(m.mapa);
+    const gas = m.mapa.createPane("gas");
+    gas.style.zIndex = 350; gas.style.filter = "blur(16px)"; gas.style.pointerEvents = "none";
     m.camada = L.layerGroup().addTo(m.mapa);
     m.mapa.on("zoomend resize", desenharMapaRede);
   }
@@ -350,42 +353,41 @@ function montarMapaRede(fus, ponto) {
   desenharMapaRede();
 }
 
-/* Cartões que ficariam um em cima do outro são agrupados e abertos em duas colunas em volta
-   do local, cada um ligado por uma linha à posição verdadeira da estação. */
+const MAPA_RAIO_M = 350;   // tamanho da mancha no mapa (ilustrativo, não é o alcance do sensor)
+const MAPA_ESTADOS = { ok: "#3d8a78", atencao: "#d69442", alerta: "#c9695a", off: "#9aa6a3" };
+const _estadoEstacao = i => !i.ativa ? "off" : REDE_VARS.some(v => i.flag[v]) ? "alerta" : REDE_VARS.some(v => i.amb[v]) ? "atencao" : "ok";
+
+/* Cada estação vira um pino com uma mancha difusa na região medida. Pinos que ficariam
+   sobrepostos são postos lado a lado, ligados por um traço à posição verdadeira. */
 function desenharMapaRede() {
-  const { mapa, camada, itens, ponto } = mapaRedeEstado;
+  const m = mapaRedeEstado, { mapa, camada, ponto } = m;
   if (!mapa || !ponto || !mapa._loaded) return;
   camada.clearLayers();
-  const estreito = mapa.getSize().x < 500, w = estreito ? 140 : 164, hc = 74;
+  document.querySelectorAll("[data-filtro]").forEach(b => b.classList.toggle("ativo", b.dataset.filtro === m.filtro));
+  const itens = m.itens.filter(i => m.filtro === "todas" || (m.filtro === "ok") === (_estadoEstacao(i) === "ok"));
+  L.marker([ponto.lat, ponto.lon], { icon: L.divIcon({ className: "rede-alvo", iconSize: [14, 14] }), title: `Ponto de interesse: ${ponto.nome}` }).addTo(camada);
   const grupos = [];
   itens.forEach(i => {
     const q = mapa.latLngToLayerPoint([i.lat, i.lon]);
-    let novoGrupo = [{ i, q }];
-    for (let g = grupos.length - 1; g >= 0; g--)
-      if (grupos[g].some(o => Math.abs(o.q.x - q.x) < w + 40 && Math.abs(o.q.y - q.y) < hc + 30)) novoGrupo = novoGrupo.concat(grupos.splice(g, 1)[0]);
-    grupos.push(novoGrupo);
+    const g = grupos.find(g => g.q.distanceTo(q) < 60);
+    if (g) g.itens.push(i); else grupos.push({ q, itens: [i] });
   });
-  L.marker([ponto.lat, ponto.lon], { icon: L.divIcon({ className: "rede-alvo", iconSize: [14, 14] }), title: `Ponto de interesse: ${ponto.nome}` }).addTo(camada);
-  grupos.forEach(g => {
-    g.sort((a, b) => a.i.id.localeCompare(b.i.id));
-    const cx = g.reduce((s, o) => s + o.q.x, 0) / g.length, cy = g.reduce((s, o) => s + o.q.y, 0) / g.length;
-    const linhas = Math.ceil(g.length / 2), dx = w / 2 + 14;
-    g.forEach((o, k) => {
-      const i = o.i, x = g.length === 1 ? o.q.x : cx + (k % 2 ? dx : -dx);
-      const y = g.length === 1 ? o.q.y - hc : cy + (Math.floor(k / 2) - (linhas - 1) / 2) * (hc + 22);
-      const cor = !i.ativa ? "#9aa6a3" : REDE_VARS.some(v => i.flag[v]) ? "#c76d5d" : REDE_VARS.some(v => i.amb[v]) ? "#c98a2b" : "#377c70";
-      const origem = mapa.layerPointToLatLng(o.q), destino = mapa.layerPointToLatLng([x, y]);
-      L.polyline([origem, destino], { color: cor, weight: i.ativa ? 2 + 4 * i.peso : 2, interactive: false }).addTo(camada);
-      L.circleMarker(origem, { radius: 5, color: "#fff", weight: 2, fillColor: cor, fillOpacity: 1 }).addTo(camada);
-      const valores = i.ativa && i.bruto
-        ? `<strong>${_f(i.bruto.t)} °C · ${_f(i.bruto.u, 0)} %</strong><span>${_f(i.bruto.p)} hPa</span>`
-        : `<strong>offline</strong>`;
-      L.marker(destino, {
-        icon: L.divIcon({ className: "rede-cartao", iconSize: [w, hc], html: `<div style="border-left-color:${cor}"><b>${escHtml(i.nome)}</b>${valores}</div>` }),
-        title: `${i.nome} (${i.id})${i.semLocal ? ": sem local próprio" : ""}`
-      }).addTo(camada);
-    });
-  });
+  const pinos = [];
+  grupos.forEach(g => g.itens.forEach((i, k) => {
+    const cor = MAPA_ESTADOS[_estadoEstacao(i)];
+    const xy = L.point(g.q.x + (k - (g.itens.length - 1) / 2) * 118, g.q.y);
+    const pos = mapa.layerPointToLatLng(xy);
+    L.circle([i.lat, i.lon], { pane: "gas", radius: MAPA_RAIO_M, stroke: false, fillColor: cor, fillOpacity: 0.45 / Math.sqrt(g.itens.length), interactive: false }).addTo(camada);
+    if (g.itens.length > 1) L.polyline([[i.lat, i.lon], pos], { color: cor, weight: 2, interactive: false }).addTo(camada);
+    const curto = i.ativa && i.bruto ? `${_f(i.bruto.t)} °C · ${_f(i.bruto.u, 0)} %` : "offline";
+    const detalhe = `<b>${escHtml(i.nome)}</b> (${i.id})` + (i.ativa && i.bruto ? `<br>Temperatura: ${_f(i.bruto.t)} °C<br>Umidade: ${_f(i.bruto.u, 0)} %<br>Pressão: ${_f(i.bruto.p)} hPa` : "<br>Sem leitura recente");
+    L.marker(pos, {
+      icon: L.divIcon({ className: "rede-pino", iconSize: [40, 40], html: `<span style="background:${cor}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="2"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg></span><small><b>${escHtml(i.nome)}</b>${curto}</small>` })
+    }).bindTooltip(detalhe, { direction: "top", offset: [0, -22] }).addTo(camada);
+    pinos.push([i.lat, i.lon]);
+  }));
+  // traço pontilhado entre as estações que a rede compara
+  pinos.forEach((a, x) => pinos.slice(x + 1).forEach(b => L.polyline([a, b], { color: "#3d8a78", weight: 1, dashArray: "3 5", opacity: 0.7, interactive: false }).addTo(camada)));
 }
 
 /* ---------------------------- cadastro e edição ---------------------------- */
