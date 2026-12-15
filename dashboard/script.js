@@ -335,7 +335,8 @@ function converterLeituras(obj, id) {
 
 async function buscarLeituras() {
   if (emDemo()) { estado.descartadas = 0; estado.ignoradaRecente = null; return gerarDemo(); }
-  const r = await fetch(`${CONFIG.api}/leituras?est=${encodeURIComponent(idEstacao())}&limite=${CONFIG.limiteLeituras}`);
+  const r = await fetch(`${CONFIG.api}/leituras?est=${encodeURIComponent(idEstacao())}&limite=${CONFIG.limiteLeituras}`, { headers: await cabecalhoLogin() });
+  if (r.status === 401) { voltarAoPortao(); throw new Error("Sessão expirada. Entre novamente."); }
   if (!r.ok) throw new Error("Servidor respondeu HTTP " + r.status);
   const dataServidor = Date.parse(r.headers.get("Date") || "");
   estado.desvioRelogio = isFinite(dataServidor) && Math.abs(dataServidor - Date.now()) > 60000 ? dataServidor - Date.now() : 0;   // só corrige desvio grande (o cabeçalho tem precisão de 1 s)
@@ -1488,6 +1489,16 @@ async function tokenAtual() {
   }
   return s.idToken;
 }
+/* Sessão ausente ou recusada pelo servidor: limpa e volta para a tela de entrada (o portão). */
+function voltarAoPortao() {
+  try { SESSAO.limpar(); } catch (e) { /* ok */ }
+  if (typeof location !== "undefined" && !emDemo()) location.replace("painel.html");
+}
+async function cabecalhoLogin() {
+  const t = await tokenAtual();
+  if (!t) { voltarAoPortao(); throw new Error("Entre na sua conta para ver os dados."); }
+  return { Authorization: "Bearer " + t };
+}
 async function dbUsuario(metodo, caminho, corpo) {
   const t = await tokenAtual();
   const s = SESSAO.ler();
@@ -1615,7 +1626,10 @@ async function restaurarConta() {
       const c = lerContaLocal();
       if (c && localStorage.getItem("conta_local_ativa") === "1") { estado.conta = normalizarConta(c); aplicarEstacaoDaConta(); }
     } else if (SESSAO.ler()) await carregarContaRemota();
-  } catch (e) { SESSAO.limpar(); }
+  } catch (e) {
+    // sessão recusada: volta ao portão. TypeError = sem rede, e então a sessão é mantida
+    if (!(e instanceof TypeError)) { voltarAoPortao(); return; }
+  }
   renderTudo(); renderRegras();
   if (window.Agenda && window.Agenda.aoMudarConta) window.Agenda.aoMudarConta();   // a conta chega depois da página: recupera a tabela da Agenda
 }
@@ -2114,6 +2128,7 @@ async function enviarModal() {
       });
     } else if (modoLocal()) contaContinuarLocal();
     else await contaEntrar($("c-email").value.trim(), $("c-senha").value);
+    if (document.documentElement.classList.contains("bloqueado")) { location.replace("painel.html"); return; }   // saiu do portão: carrega o painel já logado
     $("dlg-conta").close();
     estado.rascunho = {};
     cadastroAtiv.sel.clear(); cadastroAtiv.custom.length = 0;
@@ -2131,6 +2146,7 @@ function ligarConta() {
   $("btn-conta-lado").addEventListener("click", () => { if (!estado.conta) abrirModal("entrar"); else irParaAba("perfil"); });
   $("btn-sair").addEventListener("click", () => {
     contaSair(); limparDadosDoNavegador();
+    if (!modoLocal()) { location.replace("index.html"); return; }   // sem login não há painel: volta para o site
     Object.keys(graficos).forEach(k => { try { graficos[k].destroy(); } catch (e) { /* ignora */ } delete graficos[k]; });
     renderTudo(); renderRegras(); atualizar();
     avisar("Você saiu. Os dados deste navegador foram apagados.");
@@ -2188,8 +2204,20 @@ function irParaAba(id) {
   window.dispatchEvent(new Event("resize"));
 }
 
+/* Sem login não há painel: só o portão de entrada aparece e nada é consultado. */
+function iniciarPortao() {
+  document.documentElement.classList.add("bloqueado");
+  iniciarEstacao();     // preenche as estações do formulário de cadastro
+  ligarConta();
+  $("portao-entrar").addEventListener("click", () => abrirModal("entrar"));
+  $("portao-criar").addEventListener("click", () => abrirModal("criar"));
+  const q = new URLSearchParams(location.search);
+  if (q.has("entrar") || q.has("criar")) abrirModal(q.has("criar") ? "criar" : "entrar");
+}
+
 function iniciar() {
   montarIcones();
+  if (!emDemo() && !SESSAO.ler()) { iniciarPortao(); return; }
   if (typeof Chart !== "undefined") {
     Chart.defaults.font.family = '"DM Sans", system-ui, sans-serif';
     Chart.defaults.font.size = 11;

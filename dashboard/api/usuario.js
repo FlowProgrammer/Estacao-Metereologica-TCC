@@ -1,27 +1,8 @@
 // GET/PUT/PATCH/DELETE /api/usuario?caminho=/regras   com   Authorization: Bearer <idToken>
 // Só acessa /usuarios/{uid} do próprio dono do token. O Firebase confere o token (e as regras) de novo.
-const { dbUrl, configurado, lerCorpo, semCache } = require("./_fb");
+const { dbUrl, configurado, lerCorpo, semCache, uidVerificado } = require("./_fb");
 
 const METODOS = ["GET", "PUT", "PATCH", "DELETE"];
-
-// Confere o token no Firebase Authentication (accounts:lookup) e devolve o uid verdadeiro da conta.
-// Antes o uid era lido do conteúdo do token sem checar a assinatura. O resultado fica em cache por 5 minutos.
-const verificados = new Map();
-async function uidVerificado(token) {
-  const hit = verificados.get(token);
-  if (hit && hit.exp > Date.now()) return hit.uid;
-  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(process.env.FIREBASE_API_KEY)}`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: token })
-  });
-  if (!r.ok) return "";
-  const j = await r.json();
-  const uid = (j.users && j.users[0] && j.users[0].localId) || "";
-  if (uid) {
-    if (verificados.size > 500) verificados.clear();
-    verificados.set(token, { uid, exp: Date.now() + 5 * 60 * 1000 });
-  }
-  return uid;
-}
 
 module.exports = async (req, res) => {
   semCache(res);

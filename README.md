@@ -93,3 +93,7 @@ A aba **Perfil** (`dashboard/perfil.js`) edita nome, perfis de atividade, local 
 ## Landing page e painel
 
 O domínio abre na landing page (`index.html`): apresentação, planos (Escolar e Agricultor) e um cartão com as leituras ao vivo da estação (temperatura, umidade, pressão e gráfico das últimas 3 horas), sem exigir login. O cartão usa a função `/api/leituras` (tenta est02 e, se não houver dados, est01). Quem já tem sessão salva é levado direto ao painel; para ver a landing mesmo logado, use `?site`. Botões: **Entrar** abre `painel.html?entrar=1` (modal de login), **Começar com o Escolar/Agricultor** abre `painel.html?criar=1` (cadastro) e **Abrir o painel sem login** abre `painel.html` como visitante. `?demo=1` funciona nas duas páginas. O `start_url` do `site.webmanifest` aponta para `painel.html`.
+
+## Acesso só com login
+
+Sem conta, o painel não mostra nada: `painel.html` exibe só uma tela de entrada (Entrar / Criar conta), e fechar o modal de login não libera os dados. A proteção também vale no servidor: `/api/leituras` responde 401 para quem não manda um token de conta válido (`Authorization: Bearer ...`, conferido no Firebase Authentication). Por isso `FIREBASE_API_KEY` agora é obrigatória também para essa rota. A landing page mostra só um cartão de exemplo, com dados fictícios. O modo `?demo=1` continua abrindo o painel com dados fictícios, sem servidor.

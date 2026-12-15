@@ -41,6 +41,35 @@ async function credencialAdmin() {
   return { access_token: cache.token };
 }
 
+// Confere o token no Firebase Authentication (accounts:lookup) e devolve o uid verdadeiro da conta.
+// O resultado fica em cache por 5 minutos. Precisa de FIREBASE_API_KEY.
+const verificados = new Map();
+async function uidVerificado(token) {
+  const hit = verificados.get(token);
+  if (hit && hit.exp > Date.now()) return hit.uid;
+  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(process.env.FIREBASE_API_KEY)}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: token })
+  });
+  if (!r.ok) return "";
+  const j = await r.json();
+  const uid = (j.users && j.users[0] && j.users[0].localId) || "";
+  if (uid) {
+    if (verificados.size > 500) verificados.clear();
+    verificados.set(token, { uid, exp: Date.now() + 5 * 60 * 1000 });
+  }
+  return uid;
+}
+
+// Exige "Authorization: Bearer <idToken>" de uma conta válida. Devolve o uid, ou "" depois de responder 401/502.
+async function exigirLogin(req, res) {
+  const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  let uid = "";
+  try { uid = token ? await uidVerificado(token) : ""; }
+  catch (e) { res.status(502).json({ erro: "Falha ao verificar a sessão" }); return ""; }
+  if (!uid) { res.status(401).json({ erro: "Entre na sua conta para ver os dados" }); return ""; }
+  return uid;
+}
+
 function lerCorpo(req) {
   if (req.body && typeof req.body === "object") return req.body;
   try { return JSON.parse(req.body || "{}"); } catch (e) { return {}; }
@@ -48,4 +77,4 @@ function lerCorpo(req) {
 
 function semCache(res) { res.setHeader("Cache-Control", "no-store"); }
 
-module.exports = { dbUrl, configurado, credencialAdmin, lerCorpo, semCache };
+module.exports = { dbUrl, configurado, credencialAdmin, lerCorpo, semCache, uidVerificado, exigirLogin };

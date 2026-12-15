@@ -170,7 +170,8 @@ function gerarDemoEstacao(id) {
 
 async function lerEstacaoRede(id) {
   if (emDemo()) return gerarDemoEstacao(id);
-  const r = await fetch(`${CONFIG.api}/leituras?est=${encodeURIComponent(id)}&limite=${REDE.limite}`);
+  const r = await fetch(`${CONFIG.api}/leituras?est=${encodeURIComponent(id)}&limite=${REDE.limite}`, { headers: await cabecalhoLogin() });
+  if (r.status === 401) { voltarAoPortao(); throw new Error("Sessão expirada"); }
   if (!r.ok) throw new Error("HTTP " + r.status);
   return converterLeituras(await r.json(), id).validas;
 }

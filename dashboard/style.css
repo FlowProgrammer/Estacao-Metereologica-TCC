@@ -2106,3 +2106,18 @@ dialog.auth-dialog[open] { animation: fadeIn 0.2s; }
 .rede-filtros { display: flex; gap: 6px; justify-content: flex-end; }
 .rede-filtros button { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 12px; cursor: pointer; }
 .rede-filtros button.ativo { background: #377c70; border-color: #377c70; color: #fff; }
+
+/* portão de entrada: sem login, o painel não é mostrado */
+.portao { display: none; }
+html.bloqueado .app-shell { display: none !important; }
+html.bloqueado .portao { display: flex; min-height: 100vh; align-items: center; justify-content: center; padding: 24px; background: linear-gradient(160deg, #172724, #255f56); }
+.portao-card { width: min(440px, 100%); background: #fff; border-radius: 20px; padding: 32px 28px 26px; text-align: center; box-shadow: 0 24px 60px #0a1a1766; }
+.portao-marca { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 21px; color: var(--ink); margin-bottom: 18px; }
+.portao-marca b { color: var(--green); }
+.portao-card h1 { font-size: 24px; font-weight: 800; color: var(--ink); margin-bottom: 8px; }
+.portao-card p { color: var(--muted); font-size: 14.5px; line-height: 1.5; margin-bottom: 22px; }
+.portao-acoes { display: flex; gap: 10px; }
+.portao-acoes button { flex: 1; height: 44px; border-radius: 11px; font-weight: 700; text-align: center; }
+.portao-entrar { background: var(--green); color: #fff; }
+.portao-criar { background: var(--green-soft); color: var(--green-dark); }
+.portao-voltar { display: inline-block; margin-top: 18px; font-size: 13.5px; color: var(--muted); text-decoration: underline; }

@@ -14,13 +14,28 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="style.css?v=2">
+  <script>/* sem sessão (e fora da demonstração) o painel nem aparece: só o portão de entrada */
+    try { if (!new URLSearchParams(location.search).has("demo") && !localStorage.getItem("sessao")) document.documentElement.classList.add("bloqueado"); } catch (e) { /* ok */ }
+  </script>
+  <link rel="stylesheet" href="style.css?v=3">
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
 </head>
 <body>
+<div class="portao" id="portao">
+  <div class="portao-card">
+    <div class="portao-marca"><span class="brand-mark"><svg class="i" data-i="cloud" data-size="25"></svg></span><span>Clima<b>Sense</b></span></div>
+    <h1>Entre para ver os dados</h1>
+    <p>As leituras da estação, a previsão e as atividades ficam disponíveis só para quem tem conta.</p>
+    <div class="portao-acoes">
+      <button type="button" class="portao-entrar" id="portao-entrar">Entrar</button>
+      <button type="button" class="portao-criar" id="portao-criar">Criar conta</button>
+    </div>
+    <a class="portao-voltar" href="index.html">Voltar ao site</a>
+  </div>
+</div>
 <div class="app-shell">
 
   <!-- ============================ BARRA LATERAL ============================ -->
@@ -585,9 +600,9 @@
 
 <div id="aviso" class="aviso oculto" role="status" aria-live="polite"></div>
 
-<script src="script.js?v=2"></script>
-<script src="agenda.js?v=2"></script>
-<script src="rede.js?v=2"></script>
-<script src="perfil.js?v=2"></script>
+<script src="script.js?v=3"></script>
+<script src="agenda.js?v=3"></script>
+<script src="rede.js?v=3"></script>
+<script src="perfil.js?v=3"></script>
 </body>
 </html>

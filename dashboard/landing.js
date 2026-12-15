@@ -1,7 +1,7 @@
 "use strict";
 /* Landing page do ClimaSense.
    - Quem já tem sessão salva vai direto ao painel (use ?site para ver a landing mesmo assim).
-   - Os dados do cartão vêm de /api/leituras (a mesma função do painel), sem login. */
+   - O cartão é só um exemplo ilustrativo. Os dados reais exigem login: a API /api/leituras recusa quem não tem conta. */
 (function () {
   const q = new URLSearchParams(location.search);
   const logado = !!(localStorage.getItem("sessao") || localStorage.getItem("conta_local_ativa") === "1");
@@ -27,18 +27,7 @@
     }
     return r;
   }
-  async function buscar() {
-    if (q.has("demo")) return { id: "est01", dados: demo() };
-    for (const id of ESTACOES) {
-      try {
-        const r = await fetch(`/api/leituras?est=${id}&limite=400`, { cache: "no-store" });
-        if (!r.ok) continue;
-        const dados = converter(await r.json());
-        if (dados.length) return { id, dados };
-      } catch (e) { /* tenta a próxima */ }
-    }
-    return null;
-  }
+  async function buscar() { return { id: "est01", dados: demo() }; }   // sempre o exemplo, nunca dados reais
 
   function desenhar(serie) {
     const svg = $("lv-svg"), W = 520, H = 150, pad = 10;
@@ -79,18 +68,18 @@
     $("lv-temp").textContent = fmt(ult.t, 1) + " °C";
     $("lv-umid").textContent = Math.round(ult.u) + "%";
     $("lv-pres").textContent = fmt(ult.p, 1) + " hPa";
-    $("lv-local").textContent = LOCAL;
+    $("lv-local").textContent = "Sua estação";
     const tag = $("lv-tag");
     tag.classList.toggle("off", !ao_vivo);
-    tag.textContent = ao_vivo ? "AO VIVO" : "ÚLTIMA LEITURA";
+    tag.textContent = "EXEMPLO";
     let janela = dados.filter(l => l.ts >= ult.ts - 3 * 3600);
     if (janela.length < 2) janela = dados.slice(-40);
     if (janela.length >= 2) desenhar(janela);
     const quando = new Date(ult.ts * 1000).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
     $("lv-janela").textContent = janela[janela.length - 1].ts - janela[0].ts >= 2.5 * 3600 ? "Últimas 3 horas" : "Leituras recentes";
-    $("lv-nota").textContent = (q.has("demo") ? "Dados de demonstração" : "Dados da " + NOMES[id]) + " · " + (ao_vivo ? "atualizado há " + (idade < 90 ? "instantes" : Math.round(idade / 60) + " min") : "última leitura em " + quando);
+    $("lv-nota").textContent = "Exemplo ilustrativo, sem dados reais. Entre para ver os dados da sua estação.";
   }
 
   async function ciclo() { mostrar(await buscar()); }
-  ciclo(); setInterval(ciclo, 30000);
+  ciclo();
 })();
