@@ -5,7 +5,7 @@ Estação meteorológica IoT com ESP32 e BME280, com banco de dados em nuvem e d
 ESP32 + BME280 → Wi-Fi → Firebase Realtime Database → dashboard web (+ Open-Meteo)
 O que o sistema faz
 Mede temperatura, umidade e pressão e grava cada leitura no Firebase com data e hora (NTP).
-Landing page pública (index.html) com as leituras ao vivo da estação, sem login. O painel completo fica em painel.html.
+Landing page pública (index.html) com apresentação, planos e um cartão de exemplo (dados fictícios). O painel completo fica em painel.html e só abre com login.
 Dashboard com leituras atuais, histórico com gráficos (zoom, exportação CSV) e estado da estação.
 A aba Histórico traz a tabela de validação Sensor × Open-Meteo: compara a última leitura da estação com a observação atual da API (temperatura até 1,5 °C, umidade até 6 pontos e pressão ao nível do mar até 3 hPa) e marca cada indicador como dentro ou fora da margem. As margens ficam em CONFIG.margens, no script.js.
 Estima a chance de chuva nas próximas 3 horas pela tendência da pressão, umidade e ponto de orvalho, e compara com a previsão da API Open-Meteo.
@@ -92,7 +92,7 @@ A aba **Perfil** (`dashboard/perfil.js`) edita nome, perfis de atividade, local 
 
 ## Landing page e painel
 
-O domínio abre na landing page (`index.html`): apresentação, planos (Escolar e Agricultor) e um cartão com as leituras ao vivo da estação (temperatura, umidade, pressão e gráfico das últimas 3 horas), sem exigir login. O cartão usa a função `/api/leituras` (tenta est02 e, se não houver dados, est01). Quem já tem sessão salva é levado direto ao painel; para ver a landing mesmo logado, use `?site`. Botões: **Entrar** abre `painel.html?entrar=1` (modal de login), **Começar com o Escolar/Agricultor** abre `painel.html?criar=1` (cadastro) e **Abrir o painel sem login** abre `painel.html` como visitante. `?demo=1` funciona nas duas páginas. O `start_url` do `site.webmanifest` aponta para `painel.html`.
+O domínio abre na landing page (`index.html`): apresentação, planos (Escolar e Agricultor) e um cartão de exemplo ilustrativo (dados fictícios, sem consultar o servidor). Quem já tem sessão salva é levado direto ao painel; para ver a landing mesmo logado, use `?site`. Botões: **Entrar** abre `painel.html?entrar=1` (modal de login), **Começar com o Escolar/Agricultor** abre `painel.html?criar=1` (cadastro). Não existe mais acesso ao painel sem conta. `?demo=1` (dados fictícios) funciona nas duas páginas. O `start_url` do `site.webmanifest` aponta para `painel.html`.
 
 ## Acesso só com login
 
