@@ -2261,7 +2261,11 @@ function iniciar() {
     const id = (location.hash || "").slice(1), sec = id && document.getElementById(id);
     if (sec && sec.classList.contains("aba") && !sec.classList.contains("ativa")) irParaAba(id);
   });
-  restaurarConta();
+  // vindo da landing page: ?entrar=1 abre o login e ?criar=1 abre o cadastro (só para quem ainda não tem sessão)
+  restaurarConta().then(() => {
+    const q = new URLSearchParams(location.search);
+    if (!estado.conta && (q.has("entrar") || q.has("criar"))) abrirModal(q.has("criar") ? "criar" : "entrar");
+  });
   atualizar(); atualizarApi();
   setInterval(atualizar, CONFIG.atualizarMs);
   setInterval(atualizarApi, CONFIG.atualizarApiMs);

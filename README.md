@@ -5,6 +5,7 @@ Estação meteorológica IoT com ESP32 e BME280, com banco de dados em nuvem e d
 ESP32 + BME280 → Wi-Fi → Firebase Realtime Database → dashboard web (+ Open-Meteo)
 O que o sistema faz
 Mede temperatura, umidade e pressão e grava cada leitura no Firebase com data e hora (NTP).
+Landing page pública (index.html) com as leituras ao vivo da estação, sem login. O painel completo fica em painel.html.
 Dashboard com leituras atuais, histórico com gráficos (zoom, exportação CSV) e estado da estação.
 A aba Histórico traz a tabela de validação Sensor × Open-Meteo: compara a última leitura da estação com a observação atual da API (temperatura até 1,5 °C, umidade até 6 pontos e pressão ao nível do mar até 3 hPa) e marca cada indicador como dentro ou fora da margem. As margens ficam em CONFIG.margens, no script.js.
 Estima a chance de chuva nas próximas 3 horas pela tendência da pressão, umidade e ponto de orvalho, e compara com a previsão da API Open-Meteo.
@@ -12,10 +13,10 @@ Recomenda atividades (educação física, eventos, irrigação, pulverização, 
 Estrutura
 Pasta/arquivo	Conteúdo
 sketch.ino	Firmware do ESP32 (versão para simulação no Wokwi; SIMULAR_BME280 = 0 usa o sensor real)
-dashboard/	Site estático (HTML, CSS e JS puro + Chart.js), sem etapa de build
+dashboard/	Site estático (HTML, CSS e JS puro + Chart.js), sem etapa de build. index.html é a landing page (landing.css, landing.js); painel.html é o dashboard (script.js, rede.js, perfil.js, agenda.js)
 Como rodar o dashboard
 
-Abra dashboard/index.html por um servidor estático, por exemplo:
+Abra dashboard/index.html (a landing page) por um servidor estático, por exemplo:
 
 cd dashboard
 python3 -m http.server 8000
@@ -88,3 +89,7 @@ Limites: o cálculo roda no navegador (não nos dispositivos nem no servidor); a
 ## Perfil
 
 A aba **Perfil** (`dashboard/perfil.js`) edita nome, perfis de atividade, local da conta (CEP ou coordenadas), estação principal, e-mail e senha, baixa os dados da conta em JSON e exclui a conta. A função `api/auth.js` ganhou as ações `update` (e-mail e senha) e `delete`; o Firebase confere o `idToken` e o dashboard pede a senha atual antes de trocar e-mail, senha ou excluir. Se as regras do banco limitarem os campos de `/usuarios/{uid}` com `.validate`, inclua `rede`, `local` e `criadoEm`. A troca de e-mail pode exigir confirmação por e-mail, conforme a configuração do projeto no Firebase Authentication.
+
+## Landing page e painel
+
+O domínio abre na landing page (`index.html`): apresentação, planos (Escolar e Agricultor) e um cartão com as leituras ao vivo da estação (temperatura, umidade, pressão e gráfico das últimas 3 horas), sem exigir login. O cartão usa a função `/api/leituras` (tenta est02 e, se não houver dados, est01). Quem já tem sessão salva é levado direto ao painel; para ver a landing mesmo logado, use `?site`. Botões: **Entrar** abre `painel.html?entrar=1` (modal de login), **Começar com o Escolar/Agricultor** abre `painel.html?criar=1` (cadastro) e **Abrir o painel sem login** abre `painel.html` como visitante. `?demo=1` funciona nas duas páginas. O `start_url` do `site.webmanifest` aponta para `painel.html`.
